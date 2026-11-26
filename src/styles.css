@@ -160,10 +160,17 @@ input[type="date"].inp { color-scheme: dark; }
 
 /* ---------- ledger ---------- */
 .ledger { display: flex; flex-direction: column; }
-.sum3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sum3 { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .sum-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .sum-card .k { font-size: 12px; color: var(--fg-3); }
 .sum-card .v { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 모바일 요약: 수입 · 지출 · 잔액 3줄 */
+.sum3 .sum-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: transparent; border: none; border-radius: 0; padding: 11px 14px; }
+.sum3 .sum-card + .sum-card { border-top: 1px solid var(--line-soft); }
+.sum3 .sum-card .k { font-size: 14px; color: var(--fg-2); }
+.sum3 .sum-card .v { margin-top: 0; font-size: 17px; }
+.sum3 .sum-card .v .u { font-size: 13px; font-weight: 500; color: var(--fg-3); margin-left: 2px; }
+.sum3 .sum-card.total .k { color: var(--fg); font-weight: 600; }
 .entry { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
 .amt-wrap { position: relative; }
 .amt-wrap .inp { height: 56px; font-size: 26px; font-weight: 700; padding-right: 44px; text-align: right; font-family: var(--mono); }
@@ -202,8 +209,10 @@ input[type="date"].inp { color-scheme: dark; }
 /* ---------- fixed ---------- */
 .fx-list { list-style: none; margin: 10px 16px 0; padding: 0; }
 .fx-list li + li { border-top: 1px solid var(--line-soft); }
-.fx-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; cursor: pointer; }
-.fx-row input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--green); }
+.fx-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 64px; }
+/* 체크박스를 직접 눌러야만 체크·해제 (행 전체 클릭으로 바뀌지 않게) */
+.fx-row input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--green); cursor: pointer; }
+.fx-row input[type="checkbox"]:disabled { cursor: progress; }
 .bar { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; }
 .bar > div { height: 100%; border-radius: 4px; background: var(--green); transition: width .3s; }
 

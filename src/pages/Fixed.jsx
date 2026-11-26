@@ -238,8 +238,8 @@ export default function Fixed() {
         {view && view.rows.length === 0 && <li className="empty">등록된 고정지출이 없어요. 월세 · 구독 · 보험 등을 추가해 보세요.</li>}
         {view?.rows.map((it) => (
           <li key={it.id} style={{ display: 'flex', alignItems: 'center' }}>
-            <label className="fx-row" style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
-              <input type="checkbox" checked={it.isPaid} disabled={pending.has(it.id)} onChange={() => toggle(it)} />
+            <div className="fx-row" style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
+              <input type="checkbox" aria-label={`${it.name} 결제 체크`} checked={it.isPaid} disabled={pending.has(it.id)} onChange={() => toggle(it)} />
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                   <span style={{ fontSize: 15, fontWeight: 600, color: it.isPaid ? 'var(--fg-2)' : 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
@@ -262,7 +262,7 @@ export default function Fixed() {
                 <span className="mono" style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{won(it.amount)}원</span>
                 <span className="mono" style={{ fontSize: 12, whiteSpace: 'nowrap', color: it.isPaid ? 'var(--green)' : 'var(--orange)' }}>{it.status}</span>
               </div>
-            </label>
+            </div>
             <button className="xbtn" aria-label={`${it.name} 편집`} onClick={() => setEdit(it)} style={{ marginRight: 6 }}><PencilIcon /></button>
           </li>
         ))}

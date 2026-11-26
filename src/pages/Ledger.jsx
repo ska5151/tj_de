@@ -83,9 +83,9 @@ function LedgerMobile({ L }) {
         <div style={{ marginBottom: 12 }}><MonthNav /></div>
         <p className="mono" style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--fg-3)' }}><span className="c-green">$</span> summary --month {period}</p>
         <div className="sum3">
-          <div className="sum-card"><div className="k">수입</div><div className="v c-blue">{won(sums.in)}</div></div>
-          <div className="sum-card"><div className="k">지출</div><div className="v c-orange">{won(sums.out)}</div></div>
-          <div className="sum-card"><div className="k">잔액</div><div className="v c-fg">{(sums.in - sums.out < 0 ? '-' : '') + won(Math.abs(sums.in - sums.out))}</div></div>
+          <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}<span className="u">원</span></div></div>
+          <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}<span className="u">원</span></div></div>
+          <div className="sum-card total"><div className="k">잔액</div><div className="v c-fg">{(sums.in - sums.out < 0 ? '-' : '') + won(Math.abs(sums.in - sums.out))}<span className="u">원</span></div></div>
         </div>
       </section>
 
