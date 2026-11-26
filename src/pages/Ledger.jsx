@@ -85,7 +85,6 @@ function LedgerMobile({ L }) {
         <div className="sum3">
           <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}<span className="u">원</span></div></div>
           <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}<span className="u">원</span></div></div>
-          <div className="sum-card total"><div className="k">잔액</div><div className="v c-fg">{(sums.in - sums.out < 0 ? '-' : '') + won(Math.abs(sums.in - sums.out))}<span className="u">원</span></div></div>
         </div>
       </section>
 
@@ -162,7 +161,6 @@ function LedgerDesktop({ L }) {
             <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}원</div></div>
             <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}원</div></div>
             <div className="sum-card"><div className="k">이체</div><div className="v c-purple">{won(sums.move)}원</div></div>
-            <div className="sum-card"><div className="k">잔액</div><div className="v">{(sums.in - sums.out < 0 ? '-' : '') + won(Math.abs(sums.in - sums.out))}원</div></div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>

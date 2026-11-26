@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange, won } from '../lib/format';
 import { useData, useToast } from '../lib/store';
@@ -70,6 +70,17 @@ function Categories() {
     toast(`카테고리 '${n}' 추가`);
   };
 
+  const rename = async (c, raw) => {
+    const n = raw.trim();
+    if (!n || n === c.name) return true; // 비우거나 그대로면 원래 이름 유지
+    if (list.some((x) => x.id !== c.id && x.name === n)) { toast('이미 있는 카테고리예요', false); return false; }
+    const { error } = await supabase.from('categories').update({ name: n }).eq('id', c.id);
+    if (error) { toast(error.message, false); return false; }
+    setCategories((cs) => cs.map((x) => (x.id === c.id ? { ...x, name: n } : x)));
+    toast(`카테고리 '${c.name}' → '${n}'`);
+    return true;
+  };
+
   const del = async (c) => {
     if (!window.confirm(`'${c.name}' 카테고리를 삭제할까요?\n기존 내역은 '미분류'로 남아요.`)) return;
     const { error } = await supabase.from('categories').delete().eq('id', c.id);
@@ -94,7 +105,7 @@ function Categories() {
         {view.map((c) => (
           <li key={c.id} ref={itemRef(c.id)} className={'cat-row' + (dragId === c.id ? ' dragging' : '')} style={{ paddingLeft: 4 }}>
             <button {...handleProps(c.id)} aria-label={`${c.name} 순서 변경 (드래그 또는 위·아래 화살표)`}><GripIcon /></button>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+            <CategoryName c={c} onSave={rename} />
             {type === 'out' && <BudgetInput c={c} onSave={saveBudget} />}
             <button className="xbtn" aria-label={`${c.name} 삭제`} onClick={() => del(c)}><XIcon /></button>
           </li>
@@ -107,6 +118,44 @@ function Categories() {
         </li>
       </ul>
     </section>
+  );
+}
+
+/** 카테고리 이름: 눌러서 바로 수정 (Enter·포커스 이동 = 저장, Esc = 취소) */
+function CategoryName({ c, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(c.name);
+  const done = useRef(false); // Enter/Esc 처리 후 blur 로 한 번 더 저장되지 않게
+
+  const start = () => { setVal(c.name); done.current = false; setEditing(true); };
+  const commit = async () => {
+    if (done.current) return;
+    done.current = true;
+    if (await onSave(c, val)) setEditing(false);
+    else done.current = false; // 실패(중복 등) → 계속 수정
+  };
+  const cancel = () => { done.current = true; setEditing(false); };
+
+  if (editing) {
+    return (
+      <input
+        className="inp" aria-label={`${c.name} 이름 수정`} autoFocus maxLength={20}
+        style={{ flex: 1, minWidth: 0, height: 40, fontWeight: 600 }}
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+        }}
+      />
+    );
+  }
+  return (
+    <button type="button" className="cat-name" title="눌러서 이름 수정" aria-label={`${c.name} 이름 수정`} onClick={start}>
+      {c.name}
+    </button>
   );
 }
 
