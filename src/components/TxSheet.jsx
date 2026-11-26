@@ -68,10 +68,10 @@ export default function TxSheet({ tx, onClose }) {
           <input className="inp mono" inputMode="numeric" style={{ textAlign: 'right' }} value={amt} onChange={(e) => setAmt(formatAmountInput(e.target.value))} placeholder="0" autoFocus />
         </label>
         <div className="grid2">
-          <label className="field"><span className="lbl">날짜</span>
+          <label className="field span2"><span className="lbl">날짜</span>
             <input type="date" className="inp mono" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
-          <label className="field"><span className="lbl">카테고리</span>
+          <label className={'field' + (type === 'move' ? ' span2' : '')}><span className="lbl">카테고리</span>
             <select className="inp" value={cat} onChange={(e) => setCat(e.target.value)}>
               <option value="">{TYPE_LABEL[type]} (미분류)</option>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -87,7 +87,7 @@ export default function TxSheet({ tx, onClose }) {
               </label>
             </>
           ) : (
-            <label className="field span2"><span className="lbl">자산</span>
+            <label className="field"><span className="lbl">자산</span>
               <select className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>{assetOptions}</select>
             </label>
           )}

@@ -68,11 +68,12 @@ export default function EntryForm({ desktop = false }) {
       </div>
 
       <div className="grid2">
-        <div className="field">
+        {/* 날짜는 모바일에서 잘리지 않도록 한 줄 전체 사용 */}
+        <div className="field span2">
           <label className="lbl" htmlFor={p + 'dt'}>날짜</label>
           <input id={p + 'dt'} type="date" className="inp mono" value={date} onChange={(e) => setDate(e.target.value || today())} />
         </div>
-        <div className="field">
+        <div className={'field' + (type === 'move' ? ' span2' : '')}>
           <label className="lbl" htmlFor={p + 'cat'}>카테고리</label>
           <select id={p + 'cat'} className="inp" value={cat} onChange={(e) => setCat(e.target.value)}>
             {cats.length === 0 && <option value="">없음</option>}
@@ -97,7 +98,7 @@ export default function EntryForm({ desktop = false }) {
             </div>
           </>
         ) : (
-          <div className="field span2">
+          <div className="field">
             <label className="lbl" htmlFor={p + 'as'}>자산</label>
             <select id={p + 'as'} className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>
               {assets.length === 0 && <option value="">없음</option>}
