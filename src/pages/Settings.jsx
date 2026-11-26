@@ -26,9 +26,9 @@ export default function Settings() {
   return (
     <main className="page page-wide" style={{ maxWidth: 1100 }}>
       <div className="split split-2" style={{ padding: 16 }}>
-        <Categories />
+        <Assets />
         <div className="split">
-          <Assets />
+          <Categories />
           <Period />
         </div>
       </div>
