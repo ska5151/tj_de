@@ -1,0 +1,287 @@
+import { useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange, won } from '../lib/format';
+import { useData, useToast } from '../lib/store';
+import { GripIcon, Sheet, TypeSeg, XIcon } from '../components/ui';
+import { bySort, useDragSort } from '../lib/useDragSort';
+
+const KINDS = ['입출금', '저축', '신용카드', '현금'];
+
+/** 바뀐 행만 sort 갱신. 실패 시 이전 상태로 되돌림 */
+async function saveOrder({ table, rows, ids, all, setAll, toast }) {
+  const sorts = Object.fromEntries(ids.map((id, i) => [id, i + 1]));
+  const changed = rows.filter((r) => r.sort !== sorts[r.id]);
+  if (!changed.length) return;
+  const prev = all;
+  setAll((xs) => xs.map((x) => (x.id in sorts ? { ...x, sort: sorts[x.id] } : x)).sort(bySort));
+  // select('id') 로 실제 반영된 행을 돌려받아, RLS 등으로 0건 반영된 경우도 실패로 처리
+  const res = await Promise.all(changed.map((r) => supabase.from(table).update({ sort: sorts[r.id] }).eq('id', r.id).select('id')));
+  const err = res.find((r) => r.error)?.error
+    ?? (res.some((r) => !r.data?.length) ? { message: '순서가 DB에 저장되지 않았어요. 새로고침 후 다시 시도해 주세요' } : null);
+  if (err) { setAll(prev); toast(err.message, false); return; }
+  toast('순서를 바꿨어요');
+}
+
+export default function Settings() {
+  return (
+    <main className="page page-wide" style={{ maxWidth: 1100 }}>
+      <div className="split split-2" style={{ padding: 16 }}>
+        <Categories />
+        <div className="split">
+          <Assets />
+          <Period />
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/* ---------------- 카테고리 · 예산 ---------------- */
+function Categories() {
+  const { categories, setCategories, touch } = useData();
+  const toast = useToast();
+  const [type, setType] = useState('out');
+  const [name, setName] = useState('');
+  const list = categories.filter((c) => c.type === type);
+  const sum = list.reduce((s, c) => s + Number(c.budget || 0), 0);
+  const { view, dragId, itemRef, handleProps } = useDragSort(list, (ids) =>
+    saveOrder({ table: 'categories', rows: list, ids, all: categories, setAll: setCategories, toast })
+  );
+
+  const saveBudget = async (c, raw) => {
+    const budget = parseAmount(raw) || null;
+    if ((c.budget ?? null) === budget || Number(c.budget) === budget) return;
+    const { error } = await supabase.from('categories').update({ budget }).eq('id', c.id);
+    if (error) { toast(error.message, false); return; }
+    setCategories((cs) => cs.map((x) => (x.id === c.id ? { ...x, budget } : x)));
+    toast(`${c.name} 예산 ${won(budget)}원`);
+  };
+
+  const add = async (e) => {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n) return;
+    if (list.some((c) => c.name === n)) { toast('이미 있는 카테고리예요', false); return; }
+    const sort = Math.max(0, ...list.map((c) => c.sort)) + 1;
+    const { data, error } = await supabase.from('categories').insert({ type, name: n, sort }).select().single();
+    if (error) { toast(error.message, false); return; }
+    setCategories((cs) => [...cs, data]);
+    setName('');
+    toast(`카테고리 '${n}' 추가`);
+  };
+
+  const del = async (c) => {
+    if (!window.confirm(`'${c.name}' 카테고리를 삭제할까요?\n기존 내역은 '미분류'로 남아요.`)) return;
+    const { error } = await supabase.from('categories').delete().eq('id', c.id);
+    if (error) { toast(error.message, false); return; }
+    setCategories((cs) => cs.filter((x) => x.id !== c.id));
+    touch();
+    toast(`카테고리 '${c.name}' 삭제`);
+  };
+
+  return (
+    <section aria-labelledby="s-cat" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="sec">[categories]</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 id="s-cat" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>카테고리 · 예산</h2>
+        <span className="mono" style={{ fontSize: 13, color: 'var(--fg-2)' }}>{type === 'out' ? `합계 ${won(sum)}원` : '예산 없음'}</span>
+      </div>
+      <TypeSeg value={type} onChange={setType} role="tablist" onPanel />
+      <ul className="card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {view.length === 0 && (
+          <li className="cat-row" style={{ color: 'var(--fg-3)', fontSize: 14 }}>등록된 카테고리가 없어요. 아래에서 추가해 주세요.</li>
+        )}
+        {view.map((c) => (
+          <li key={c.id} ref={itemRef(c.id)} className={'cat-row' + (dragId === c.id ? ' dragging' : '')} style={{ paddingLeft: 4 }}>
+            <button {...handleProps(c.id)} aria-label={`${c.name} 순서 변경 (드래그 또는 위·아래 화살표)`}><GripIcon /></button>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
+            {type === 'out' && <BudgetInput c={c} onSave={saveBudget} />}
+            <button className="xbtn" aria-label={`${c.name} 삭제`} onClick={() => del(c)}><XIcon /></button>
+          </li>
+        ))}
+        <li className="cat-row" style={{ padding: '8px 10px 8px 14px' }}>
+          <form onSubmit={add} style={{ display: 'flex', gap: 8, width: '100%' }}>
+            <input className="inp" aria-label="새 카테고리 이름" placeholder="새 카테고리" style={{ flex: 1, minWidth: 0 }} value={name} onChange={(e) => setName(e.target.value)} maxLength={20} />
+            <button className="ghost green">추가</button>
+          </form>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+function BudgetInput({ c, onSave }) {
+  const [val, setVal] = useState(c.budget ? won(c.budget) : '');
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>예산</span>
+      <input
+        className="inp mono" aria-label={`${c.name} 예산`} inputMode="numeric" placeholder="0"
+        style={{ width: 120, textAlign: 'right', height: 40 }}
+        value={val}
+        onChange={(e) => setVal(formatAmountInput(e.target.value))}
+        onBlur={() => onSave(c, val)}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>원</span>
+    </label>
+  );
+}
+
+/* ---------------- 자산 ---------------- */
+function Assets() {
+  const { assets, setAssets, balances } = useData();
+  const toast = useToast();
+  const [edit, setEdit] = useState(null);
+  const { view, dragId, itemRef, handleProps } = useDragSort(assets, (ids) =>
+    saveOrder({ table: 'assets', rows: assets, ids, all: assets, setAll: setAssets, toast })
+  );
+  return (
+    <section aria-labelledby="s-asset" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="sec">[assets]</p>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 id="s-asset" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>자산</h2>
+        <button className="ghost green" onClick={() => setEdit({})}>+ 자산 추가</button>
+      </div>
+      {assets.length === 0 && <div className="card empty">등록된 자산이 없어요.</div>}
+      {view.map((a) => {
+        const now = balances[a.id] ?? Number(a.base_amount);
+        const numLabel = a.kind === '신용카드' ? '카드 · 결제일' : a.kind === '현금' ? '메모' : '계좌번호';
+        const num = a.kind === '신용카드'
+          ? [a.number, a.pay_day ? `매월 ${a.pay_day}일` : null].filter(Boolean).join(' · ')
+          : a.number;
+        return (
+          <article key={a.id} ref={itemRef(a.id)} className={'card pad' + (dragId === a.id ? ' dragging' : '')} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <button {...handleProps(a.id)} aria-label={`${a.name} 순서 변경 (드래그 또는 위·아래 화살표)`} style={{ marginLeft: -8 }}><GripIcon /></button>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</h3>
+                <span className="chip">{a.kind}</span>
+              </div>
+              <button className="ghost" aria-label={`${a.name} 편집`} style={{ height: 36, padding: '0 12px', fontSize: 13 }} onClick={() => setEdit(a)}>편집</button>
+            </div>
+            <dl className="asset-dl">
+              <dt>{numLabel}</dt><dd>{num || '-'}</dd>
+              <dt>기초금액</dt><dd style={{ fontWeight: 700 }}>{won(a.base_amount)}원</dd>
+              <dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd>
+            </dl>
+          </article>
+        );
+      })}
+      {edit && <AssetSheet item={edit} onClose={() => setEdit(null)} />}
+    </section>
+  );
+}
+
+function AssetSheet({ item, onClose }) {
+  const { reload, assets } = useData();
+  const toast = useToast();
+  const isNew = !item.id;
+  const [name, setName] = useState(item.name ?? '');
+  const [kind, setKind] = useState(item.kind ?? '입출금');
+  const [number, setNumber] = useState(item.number ?? '');
+  const [payDay, setPayDay] = useState(item.pay_day ?? 15);
+  const [base, setBase] = useState(item.base_amount != null ? won(item.base_amount) : '');
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) { toast('자산 이름을 입력해 주세요', false); return; }
+    setBusy(true);
+    const row = {
+      name: name.trim(), kind, number: number.trim() || null,
+      pay_day: kind === '신용카드' ? Number(payDay) : null,
+      base_amount: parseAmount(base),
+    };
+    const { error } = isNew
+      ? await supabase.from('assets').insert({ ...row, sort: Math.max(0, ...assets.map((a) => a.sort ?? 0)) + 1 })
+      : await supabase.from('assets').update(row).eq('id', item.id);
+    setBusy(false);
+    if (error) { toast(error.message, false); return; }
+    await reload();
+    toast(isNew ? `자산 '${row.name}' 추가` : `자산 '${row.name}' 수정`);
+    onClose();
+  };
+
+  const del = async () => {
+    if (!window.confirm(`'${item.name}' 자산을 삭제할까요?\n기존 내역의 자산 정보는 비워져요.`)) return;
+    const { error } = await supabase.from('assets').delete().eq('id', item.id);
+    if (error) { toast(error.message, false); return; }
+    await reload();
+    toast('자산 삭제');
+    onClose();
+  };
+
+  const numLabel = kind === '신용카드' ? '카드번호 (뒷자리)' : kind === '현금' ? '메모' : '계좌번호';
+
+  return (
+    <Sheet title={isNew ? 'asset add' : 'asset edit'} onClose={onClose}>
+      <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="grid2">
+          <label className="field"><span className="lbl">이름</span><input className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 우리은행" autoFocus maxLength={20} /></label>
+          <label className="field"><span className="lbl">종류</span>
+            <select className="inp" value={kind} onChange={(e) => setKind(e.target.value)}>
+              {KINDS.map((k) => <option key={k}>{k}</option>)}
+            </select>
+          </label>
+          <label className={'field' + (kind === '신용카드' ? '' : ' span2')}><span className="lbl">{numLabel}</span>
+            <input className="inp mono" value={number} onChange={(e) => setNumber(e.target.value)} placeholder={kind === '신용카드' ? '****-5521' : kind === '현금' ? '지갑' : '1002-***-***789'} maxLength={40} />
+          </label>
+          {kind === '신용카드' && (
+            <label className="field"><span className="lbl">결제일</span>
+              <select className="inp mono" value={payDay} onChange={(e) => setPayDay(e.target.value)}>
+                {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>매월 {d}일</option>)}
+              </select>
+            </label>
+          )}
+          <label className="field span2"><span className="lbl">기초금액</span>
+            <input className="inp mono" inputMode="numeric" style={{ textAlign: 'right' }} value={base} onChange={(e) => setBase(formatAmountInput(e.target.value))} placeholder="0" />
+          </label>
+        </div>
+        <button className="btn-primary" style={{ height: 48 }} disabled={busy}>{isNew ? '추가하기' : '저장하기'}</button>
+        {!isNew && <button type="button" className="ghost danger" onClick={del}>삭제</button>}
+      </form>
+    </Sheet>
+  );
+}
+
+/* ---------------- 월 기준일 ---------------- */
+function Period() {
+  const { profile, setProfile, setPeriod } = useData();
+  const toast = useToast();
+  const d = profile.period_start_day;
+  const key = currentPeriod(d);
+  const r = periodRange(key, d);
+
+  const pick = async (e) => {
+    const day = parseInt(e.target.value, 10);
+    const { error } = await supabase.from('profiles').update({ period_start_day: day }).eq('id', profile.id);
+    if (error) { toast(error.message, false); return; }
+    setProfile({ ...profile, period_start_day: day });
+    setPeriod(currentPeriod(day));
+    toast(`월 기준일 매월 ${day}일`);
+  };
+
+  return (
+    <section aria-labelledby="s-period" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="sec">[period]</p>
+      <h2 id="s-period" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>월 기준일</h2>
+      <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span style={{ fontSize: 15, whiteSpace: 'nowrap' }}>매월</span>
+          <select className="inp mono" style={{ flex: 1 }} value={d} onChange={pick}>
+            {Array.from({ length: 28 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}일</option>)}
+          </select>
+          <span style={{ fontSize: 15, whiteSpace: 'nowrap' }}>부터 한 달</span>
+        </label>
+        <div className="mono" style={{ background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 6, padding: '10px 12px', fontSize: 13, lineHeight: 1.8, color: 'var(--fg-2)' }}>
+          <div><span className="c-green">$</span> period --month {periodLabel(key, d)}</div>
+          <div className="c-fg">{r.start} ~ {r.end}</div>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
+          월급날에 맞추면 한 달 예산을 더 정확하게 볼 수 있어요. 가계부·고정관리·대시보드 모두 이 기준으로 묶입니다.
+        </p>
+      </div>
+    </section>
+  );
+}

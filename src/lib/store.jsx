@@ -1,0 +1,165 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from './supabase';
+import { currentPeriod } from './format';
+
+/* ---------------- toast ---------------- */
+const ToastCtx = createContext(() => {});
+export const useToast = () => useContext(ToastCtx);
+
+export function ToastProvider({ children }) {
+  const [t, setT] = useState(null);
+  const timer = useRef();
+  const show = useCallback((text, ok = true) => {
+    clearTimeout(timer.current);
+    setT({ text, ok });
+    timer.current = setTimeout(() => setT(null), 2400);
+  }, []);
+  return (
+    <ToastCtx.Provider value={show}>
+      {children}
+      {t && (
+        <div className="toast" role="status">
+          <span className={t.ok ? 'tag-ok' : 'tag-err'}>{t.ok ? '[ ok ]' : '[fail]'}</span> {t.text}
+        </div>
+      )}
+    </ToastCtx.Provider>
+  );
+}
+
+/* ---------------- auth ---------------- */
+const AuthCtx = createContext(null);
+export const useAuth = () => useContext(AuthCtx);
+
+export function AuthProvider({ children }) {
+  const [session, setSession] = useState(undefined); // undefined = loading
+  const [recovery, setRecovery] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+      setSession(s ?? null);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const value = useMemo(
+    () => ({ session, user: session?.user ?? null, recovery, setRecovery }),
+    [session, recovery]
+  );
+  return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
+}
+
+/* ---------------- user data (profile, categories, assets) ---------------- */
+const DataCtx = createContext(null);
+export const useData = () => useContext(DataCtx);
+
+export function DataProvider({ children }) {
+  const { user } = useAuth();
+  const [profile, setProfile] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [assets, setAssets] = useState([]);
+  const [balances, setBalances] = useState({});
+  const [period, setPeriod] = useState(null);
+  const [rev, setRev] = useState(0); // bump to refetch transaction-dependent views
+  const [error, setError] = useState(null);
+
+  const loadMeta = useCallback(async () => {
+    if (!user) return;
+    const [p, c, a, b] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+      // RLS 와 별개로 계정 id 로 명시 필터 (계정별 데이터만 조회)
+      supabase.from('categories').select('*').eq('user_id', user.id).order('sort').order('created_at'),
+      supabase.from('assets').select('*').eq('user_id', user.id).order('sort').order('created_at'),
+      supabase.from('asset_balances').select('*'),
+    ]);
+    const e = p.error || c.error || a.error || b.error;
+    if (e) { setError(e.message); return; }
+    const prof = p.data ?? {
+      id: user.id,
+      name: user.user_metadata?.name || user.email,
+      username: user.user_metadata?.username || '',
+      period_start_day: 1,
+    };
+    setProfile(prof);
+    setCategories(c.data);
+    setAssets(a.data);
+    setBalances(Object.fromEntries(b.data.map((r) => [r.id, Number(r.balance)])));
+    setPeriod((cur) => cur ?? currentPeriod(prof.period_start_day));
+    setError(null);
+  }, [user]);
+
+  useEffect(() => {
+    // 계정이 바뀌면 이전 계정 데이터가 잠깐이라도 보이지 않도록 먼저 비움
+    setProfile(null);
+    setPeriod(null);
+    setCategories([]);
+    setAssets([]);
+    setBalances({});
+    loadMeta();
+  }, [loadMeta]);
+
+  const refreshBalances = useCallback(async () => {
+    const { data } = await supabase.from('asset_balances').select('*');
+    if (data) setBalances(Object.fromEntries(data.map((r) => [r.id, Number(r.balance)])));
+  }, []);
+
+  const touch = useCallback(() => {
+    setRev((r) => r + 1);
+    refreshBalances();
+  }, [refreshBalances]);
+
+  const value = useMemo(() => {
+    const catMap = Object.fromEntries(categories.map((c) => [c.id, c]));
+    const assetMap = Object.fromEntries(assets.map((a) => [a.id, a]));
+    return {
+      profile, setProfile, categories, setCategories, assets, setAssets, balances,
+      catMap, assetMap, period, setPeriod, rev, touch, reload: loadMeta, error,
+      startDay: profile?.period_start_day ?? 1,
+    };
+  }, [profile, categories, assets, balances, period, rev, touch, loadMeta, error]);
+
+  return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
+}
+
+/** 기간 내 거래 조회 */
+export function useTransactions(start, end) {
+  const { rev } = useData();
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (!start || !end) return;
+    let alive = true;
+    supabase
+      .from('transactions')
+      .select('*')
+      .gte('date', start)
+      .lte('date', end)
+      .order('date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .then(({ data, error: e }) => {
+        if (!alive) return;
+        if (e) setError(e.message);
+        else { setRows(data); setError(null); }
+      });
+    return () => { alive = false; };
+  }, [start, end, rev]);
+  return { rows, error, setRows };
+}
+
+/** 고정관리 결제 체크로 가계부에 등록된 내역 id 집합 (불러오기 전에는 null) */
+export function useFixedTxIds() {
+  const { rev } = useData();
+  const [ids, setIds] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    supabase.from('fixed_payments').select('transaction_id').not('transaction_id', 'is', null)
+      .then(({ data, error }) => {
+        if (!alive) return;
+        // 컬럼이 없는 등 오류 시엔 빈 집합으로 취급 (화면은 정상 동작)
+        setIds(new Set(error ? [] : data.map((x) => x.transaction_id)));
+      });
+    return () => { alive = false; };
+  }, [rev]);
+  return ids;
+}

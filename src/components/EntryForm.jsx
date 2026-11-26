@@ -1,0 +1,121 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from '../lib/supabase';
+import { useData, useToast } from '../lib/store';
+import { formatAmountInput, parseAmount, today, TYPE_LABEL } from '../lib/format';
+import { TypeSeg } from './ui';
+
+export default function EntryForm({ desktop = false }) {
+  const { categories, assets, touch } = useData();
+  const toast = useToast();
+  const [type, setType] = useState('out');
+  const [amt, setAmt] = useState('');
+  const [date, setDate] = useState(today());
+  const [cat, setCat] = useState('');
+  const [asset, setAsset] = useState('');
+  const [toAsset, setToAsset] = useState('');
+  const [memo, setMemo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const amtRef = useRef();
+  const p = desktop ? 'd-' : '';
+
+  const cats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
+
+  useEffect(() => {
+    if (!cats.find((c) => c.id === cat)) setCat(cats[0]?.id ?? '');
+  }, [cats, cat]);
+  useEffect(() => {
+    if (!assets.find((a) => a.id === asset)) setAsset(assets[0]?.id ?? '');
+    if (!assets.find((a) => a.id === toAsset)) setToAsset(assets[1]?.id ?? assets[0]?.id ?? '');
+  }, [assets, asset, toAsset]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const amount = parseAmount(amt);
+    if (!amount) { toast('금액을 입력해 주세요', false); amtRef.current?.focus(); return; }
+    if (type === 'move' && asset && asset === toAsset) { toast('출금·입금 자산이 같아요', false); return; }
+    setBusy(true);
+    const { error } = await supabase.from('transactions').insert({
+      type, amount, date,
+      category_id: cat || null,
+      asset_id: asset || null,
+      to_asset_id: type === 'move' ? toAsset || null : null,
+      memo: memo.trim() || null,
+    });
+    setBusy(false);
+    if (error) { toast(error.message, false); return; }
+    toast(`${TYPE_LABEL[type]} ${amt}원 등록`);
+    setAmt(''); setMemo('');
+    touch();
+    amtRef.current?.focus();
+  };
+
+  return (
+    <form aria-label="새 내역 등록" className="entry" onSubmit={submit}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <h2 className="mono" style={{ margin: 0, fontSize: desktop ? 14 : 13, fontWeight: 500, color: 'var(--green)' }}>&gt; new entry_</h2>
+        {!desktop && <span className="mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>⏎ 등록</span>}
+      </div>
+
+      <TypeSeg value={type} onChange={setType} />
+
+      <div className="field">
+        <label className="lbl" htmlFor={p + 'amt'}>금액</label>
+        <div className="amt-wrap">
+          <input id={p + 'amt'} ref={amtRef} className="inp" inputMode="numeric" placeholder="0" autoComplete="off"
+            value={amt} onChange={(e) => setAmt(formatAmountInput(e.target.value))} />
+          <span className="won">원</span>
+        </div>
+      </div>
+
+      <div className="grid2">
+        <div className="field">
+          <label className="lbl" htmlFor={p + 'dt'}>날짜</label>
+          <input id={p + 'dt'} type="date" className="inp mono" value={date} onChange={(e) => setDate(e.target.value || today())} />
+        </div>
+        <div className="field">
+          <label className="lbl" htmlFor={p + 'cat'}>카테고리</label>
+          <select id={p + 'cat'} className="inp" value={cat} onChange={(e) => setCat(e.target.value)}>
+            {cats.length === 0 && <option value="">없음</option>}
+            {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+        {type === 'move' ? (
+          <>
+            <div className="field">
+              <label className="lbl" htmlFor={p + 'as'}>출금 자산</label>
+              <select id={p + 'as'} className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>
+                {assets.length === 0 && <option value="">없음</option>}
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label className="lbl" htmlFor={p + 'to'}>입금 자산</label>
+              <select id={p + 'to'} className="inp" value={toAsset} onChange={(e) => setToAsset(e.target.value)}>
+                {assets.length === 0 && <option value="">없음</option>}
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          </>
+        ) : (
+          <div className="field span2">
+            <label className="lbl" htmlFor={p + 'as'}>자산</label>
+            <select id={p + 'as'} className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>
+              {assets.length === 0 && <option value="">없음</option>}
+              {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </div>
+        )}
+      </div>
+
+      <div className="field">
+        <label className="lbl" htmlFor={p + 'memo'}>메모</label>
+        <input id={p + 'memo'} className="inp" placeholder="무엇에 썼나요?" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={100} />
+      </div>
+
+      <button type="submit" className="btn-primary" style={{ height: 48 }} disabled={busy}>
+        {busy ? '등록 중…' : '등록하기'}
+        {desktop && <span className="mono" style={{ fontSize: 13, fontWeight: 500 }}>⏎</span>}
+      </button>
+    </form>
+  );
+}
