@@ -166,7 +166,6 @@ function LedgerDesktop({ L }) {
             <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}원</div></div>
             <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}원</div></div>
             <div className="sum-card"><div className="k">고정지출</div><div className="v c-orange">-{won(sums.fixed)}원</div></div>
-            <div className="sum-card"><div className="k">이체</div><div className="v c-purple">{won(sums.move)}원</div></div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
