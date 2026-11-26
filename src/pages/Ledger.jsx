@@ -16,11 +16,15 @@ function useLedger() {
   const fixedIds = useFixedTxIds();
   const isFixed = (t) => !!fixedIds?.has(t.id);
 
+  // 지출(out)은 고정지출을 제외하고, 고정지출(fixed)은 따로 합산
   const sums = useMemo(() => {
-    const s = { in: 0, out: 0, move: 0 };
-    (rows || []).forEach((t) => { s[t.type] += Number(t.amount); });
+    const s = { in: 0, out: 0, fixed: 0, move: 0 };
+    (rows || []).forEach((t) => {
+      const k = t.type === 'out' && fixedIds?.has(t.id) ? 'fixed' : t.type;
+      s[k] += Number(t.amount);
+    });
     return s;
-  }, [rows]);
+  }, [rows, fixedIds]);
 
   const assetText = (t) => {
     const a = assetMap[t.asset_id]?.name ?? '-';
@@ -85,6 +89,7 @@ function LedgerMobile({ L }) {
         <div className="sum3">
           <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}<span className="u">원</span></div></div>
           <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}<span className="u">원</span></div></div>
+          <div className="sum-card"><div className="k">고정지출</div><div className="v c-orange">-{won(sums.fixed)}<span className="u">원</span></div></div>
         </div>
       </section>
 
@@ -160,6 +165,7 @@ function LedgerDesktop({ L }) {
           <div className="sum4">
             <div className="sum-card"><div className="k">수입</div><div className="v c-blue">+{won(sums.in)}원</div></div>
             <div className="sum-card"><div className="k">지출</div><div className="v c-orange">-{won(sums.out)}원</div></div>
+            <div className="sum-card"><div className="k">고정지출</div><div className="v c-orange">-{won(sums.fixed)}원</div></div>
             <div className="sum-card"><div className="k">이체</div><div className="v c-purple">{won(sums.move)}원</div></div>
           </div>
 

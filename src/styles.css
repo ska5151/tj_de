@@ -166,7 +166,7 @@ input[type="date"].inp::-webkit-calendar-picker-indicator { margin-left: 4px; }
 .sum-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
 .sum-card .k { font-size: 12px; color: var(--fg-3); }
 .sum-card .v { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 모바일 요약: 수입 · 지출 */
+/* 모바일 요약: 수입 · 지출 · 고정지출 */
 .sum3 .sum-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: transparent; border: none; border-radius: 0; padding: 11px 14px; }
 .sum3 .sum-card + .sum-card { border-top: 1px solid var(--line-soft); }
 .sum3 .sum-card .k { font-size: 14px; color: var(--fg-2); }
