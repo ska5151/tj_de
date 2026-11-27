@@ -91,3 +91,17 @@ export function dueDateInPeriod(key, startDay, day) {
 }
 
 export const daysBetween = (a, b) => Math.round((b - a) / 86400000);
+
+/* ---------- 해시태그 ---------- */
+export const TAG_MAX = 10;
+/** "#여행 " → "여행" (앞의 #·공백·쉼표 제거, 최대 20자) */
+export const normalizeTag = (s) => String(s).replace(/[#\s,]+/g, '').slice(0, 20);
+/** 태그 배열 + 입력 중인 텍스트("#여행 #친구")를 합쳐 중복 없는 태그 배열로 */
+export function mergeTags(tags, text = '') {
+  const out = [];
+  [...(tags || []), ...String(text).split(/[\s,#]+/)].forEach((t) => {
+    const n = normalizeTag(t);
+    if (n && !out.includes(n) && out.length < TAG_MAX) out.push(n);
+  });
+  return out;
+}

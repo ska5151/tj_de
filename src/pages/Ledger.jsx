@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { useData, useFixedTxIds, useToast, useTransactions } from '../lib/store';
-import { DOW, parseYmd, periodLabel, periodRange, signed, signedTotal, TYPE_COLOR, TYPE_LABEL, won } from '../lib/format';
+import { useData, useIsFixed, useToast, useTransactions } from '../lib/store';
+import { DOW, parseYmd, periodLabel, periodRange, signed, signedTotal, today, TYPE_COLOR, TYPE_LABEL, won } from '../lib/format';
 import EntryForm from '../components/EntryForm';
 import TxSheet from '../components/TxSheet';
 import { MonthNav, PencilIcon, useIsDesktop, XIcon } from '../components/ui';
@@ -12,19 +12,19 @@ function useLedger() {
   const r = periodRange(period, startDay);
   const { rows, error } = useTransactions(r.start, r.end);
 
-  // 고정관리 체크로 등록된 내역
-  const fixedIds = useFixedTxIds();
-  const isFixed = (t) => !!fixedIds?.has(t.id);
+  // 고정지출 내역 (고정관리 결제 체크로 등록 + 가계부에서 고정지출로 체크)
+  const fixedFn = useIsFixed();
+  const isFixed = (t) => !!fixedFn?.(t);
 
   // 지출(out)은 고정지출을 제외하고, 고정지출(fixed)은 따로 합산
   const sums = useMemo(() => {
     const s = { in: 0, out: 0, fixed: 0, move: 0 };
     (rows || []).forEach((t) => {
-      const k = t.type === 'out' && fixedIds?.has(t.id) ? 'fixed' : t.type;
+      const k = t.type === 'out' && fixedFn?.(t) ? 'fixed' : t.type;
       s[k] += Number(t.amount);
     });
     return s;
-  }, [rows, fixedIds]);
+  }, [rows, fixedFn]);
 
   const assetText = (t) => {
     const a = assetMap[t.asset_id]?.name ?? '-';
@@ -43,9 +43,15 @@ function useLedger() {
   return { period: periodLabel(period, startDay), r, rows, error, sums, assetText, catName, remove, isFixed };
 }
 
-/** 고정관리 체크로 등록된 내역 표시 */
+/** 내역의 해시태그 */
+function Tags({ t }) {
+  if (!t.tags?.length) return null;
+  return <span className="tags">{t.tags.map((x) => '#' + x).join(' ')}</span>;
+}
+
+/** 고정지출 내역 표시 */
 function FixedTag() {
-  return <span className="fx-tag" title="고정관리에서 결제 체크로 등록된 내역">고정</span>;
+  return <span className="fx-tag" title="고정지출 내역">고정</span>;
 }
 
 export default function Ledger() {
@@ -95,51 +101,65 @@ function LedgerMobile({ L }) {
 
       <div style={{ margin: '12px 16px 0' }}><EntryForm /></div>
 
-      <section aria-label="최근 내역" style={{ padding: '20px 16px 0', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{all ? '전체 내역' : '최근 내역'}</h2>
-        <div className="term">
-          <div className="term-bar">
-            <span className="dot" aria-hidden="true" /><span className="dot" aria-hidden="true" /><span className="dot" aria-hidden="true" />
-            <span className="t">ledger.log — {all ? 'less' : 'tail'}</span>
-          </div>
-          <div role="log" aria-label="최근 내역 로그" className="log">
-            <div><span className="c-green">$</span> <span className="c-fg">{all ? 'less ledger.log' : 'tail -n 6 ledger.log'}</span></div>
-            {rows === null && <div className="c-3">loading…</div>}
-            {rows && rows.length === 0 && <div className="c-3"># 이 달의 기록이 없어요. 위에서 첫 내역을 등록해 보세요.</div>}
-            {days.map((d) => (
-              <div key={d.date} className="log-day">
-                <div className="log-dayhead"><span># {d.date} ({d.dow})</span><span>Σ {signedTotal(d.total)}원</span></div>
-                {d.items.map((t) => (
-                  <div key={t.id} className="log-item">
-                    <div className="log-line">
-                      <span style={{ fontSize: 12, fontWeight: 700, color: TYPE_COLOR[t.type] }}>[{TYPE_LABEL[t.type]}]</span>
-                      <span className="log-cat">{L.catName(t)}</span>
-                      {L.isFixed(t) && <FixedTag />}
-                      <span style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', color: TYPE_COLOR[t.type] }}>
-                        {t.type === 'move' ? '⇄ ' + won(t.amount) : signed(t.type, t.amount)}원
-                      </span>
-                    </div>
-                    <div className="log-sub">
-                      <span>└─</span>
-                      {t.memo && <span className="memo">{t.memo}</span>}
-                      <span>@{L.assetText(t)}</span>
-                      <button className="log-del" aria-label="내역 수정" onClick={() => L.edit(t)}>vi</button>
-                      <button className="log-del" aria-label="내역 삭제" onClick={() => L.remove(t)} style={{ marginLeft: 0 }}>rm</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ))}
-            <div><span className="c-green">$</span> <span className="cursor" aria-hidden="true" /></div>
-          </div>
+      <section aria-label="최근 내역" style={{ padding: '20px 16px 0', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{all ? '전체 내역' : '최근 내역'}</h2>
+          {rows && <span className="mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>이 달 {rows.length}건</span>}
         </div>
+        {rows === null && <div className="card empty">loading…</div>}
+        {rows && rows.length === 0 && <div className="card empty">이 달의 기록이 없어요. 위에서 첫 내역을 등록해 보세요.</div>}
+        {days.map((d) => (
+          <div key={d.date} className="tx-day">
+            <div className="tx-dayhead">
+              <span>{dayLabel(d.date)} ({d.dow}){relDay(d.date) && <span className="tx-rel">{relDay(d.date)}</span>}</span>
+              <span className="mono">{signedTotal(d.total)}원</span>
+            </div>
+            <ul className="tx-cards">
+              {d.items.map((t) => <li key={t.id}><TxCard t={t} L={L} /></li>)}
+            </ul>
+          </div>
+        ))}
         {rows && rows.length > 6 && (
-          <button className="mono" onClick={() => setAll((a) => !a)} style={{ fontSize: 13, textAlign: 'center', padding: 12, background: 'none', border: 'none', color: 'var(--blue)' }}>
-            {all ? '$ tail -n 6 — 최근 내역만 보기' : `$ less ledger.log — 전체 내역 보기 (${rows.length}건)`}
+          <button className="ghost" onClick={() => setAll((a) => !a)} style={{ color: 'var(--blue)' }}>
+            {all ? '최근 내역만 보기' : `전체 내역 보기 (${rows.length}건)`}
           </button>
         )}
       </section>
     </main>
+  );
+}
+
+const dayLabel = (date) => { const [, m, d] = date.split('-'); return `${+m}월 ${+d}일`; };
+const relDay = (date) => {
+  const t = parseYmd(today());
+  const diff = Math.round((t - parseYmd(date)) / 86400000);
+  return diff === 0 ? '오늘' : diff === 1 ? '어제' : null;
+};
+
+/** 모바일 내역 카드 */
+function TxCard({ t, L }) {
+  const color = TYPE_COLOR[t.type];
+  return (
+    <article className="tx-card" style={{ '--accent': color }}>
+      <div className="tx-top">
+        <span className="tx-title">
+          <span className="tx-cat">{L.catName(t)}</span>
+          {L.isFixed(t) && <FixedTag />}
+        </span>
+        <span className="tx-amt" style={{ color }}>
+          {t.type === 'move' ? '⇄ ' + won(t.amount) : signed(t.type, t.amount)}원
+        </span>
+      </div>
+      {t.memo && <p className="tx-memo">{t.memo}</p>}
+      {t.tags?.length > 0 && (
+        <div className="tx-tags" aria-label="해시태그">{t.tags.map((x) => <span key={x}>#{x}</span>)}</div>
+      )}
+      <div className="tx-foot">
+        <span className="tx-meta"><span style={{ color, fontWeight: 600 }}>{TYPE_LABEL[t.type]}</span> · {L.assetText(t)}</span>
+        <button className="xbtn edit" aria-label="내역 수정" onClick={() => L.edit(t)}><PencilIcon /></button>
+        <button className="xbtn" aria-label="내역 삭제" onClick={() => L.remove(t)}><XIcon /></button>
+      </div>
+    </article>
   );
 }
 
@@ -151,9 +171,11 @@ function LedgerDesktop({ L }) {
 
   const list = useMemo(() => {
     const qq = q.trim().toLowerCase();
+    const qt = qq.replace(/^#+/, ''); // "#여행" 처럼 # 을 붙여 검색해도 태그와 일치
     return (rows || []).filter((t) =>
       (ftype === 'all' || (ftype === 'fixed' ? L.isFixed(t) : t.type === ftype)) &&
-      (!qq || (t.memo || '').toLowerCase().includes(qq) || L.catName(t).toLowerCase().includes(qq)));
+      (!qq || (t.memo || '').toLowerCase().includes(qq) || L.catName(t).toLowerCase().includes(qq) ||
+        (qt && (t.tags || []).some((x) => x.toLowerCase().includes(qt)))));
   }, [rows, ftype, q, L]);
 
   return (
@@ -179,14 +201,14 @@ function LedgerDesktop({ L }) {
                   <option value="all">전체</option><option value="out">지출</option><option value="in">수입</option><option value="move">이체</option><option value="fixed">고정지출</option>
                 </select>
               </label>
-              <input className="inp" aria-label="메모 검색" placeholder="grep 메모…" style={{ width: 200, height: 40 }} value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="inp" aria-label="메모 · 해시태그 검색" placeholder="grep 메모 · #태그…" style={{ width: 200, height: 40 }} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           </div>
 
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
-                <tr><th>날짜</th><th>카테고리</th><th>유형</th><th>자산</th><th style={{ textAlign: 'right' }}>금액</th><th>메모</th><th><span className="sr-only">수정 · 삭제</span></th></tr>
+                <tr><th>날짜</th><th>카테고리</th><th>유형</th><th>자산</th><th style={{ textAlign: 'right' }}>금액</th><th>메모 · 태그</th><th><span className="sr-only">수정 · 삭제</span></th></tr>
               </thead>
               <tbody>
                 {rows === null && <tr><td colSpan={7} className="empty">loading…</td></tr>}
@@ -200,7 +222,10 @@ function LedgerDesktop({ L }) {
                     <td><span className="pill" style={{ color: TYPE_COLOR[t.type] }}>{TYPE_LABEL[t.type]}</span></td>
                     <td className="c-2">{L.assetText(t)}</td>
                     <td className="mono" style={{ textAlign: 'right', fontWeight: 700, color: TYPE_COLOR[t.type] }}>{signed(t.type, t.amount)}원</td>
-                    <td style={{ whiteSpace: 'normal', minWidth: 160 }}>{t.memo}</td>
+                    <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
+                      {t.memo && <div>{t.memo}</div>}
+                      {t.tags?.length > 0 && <div style={{ marginTop: t.memo ? 2 : 0 }}><Tags t={t} /></div>}
+                    </td>
                     <td style={{ width: 88, padding: '4px 8px' }}>
                       <div style={{ display: 'flex' }}>
                         <button className="xbtn" aria-label="내역 수정" onClick={() => L.edit(t)}><PencilIcon /></button>

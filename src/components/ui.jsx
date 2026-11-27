@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useData } from '../lib/store';
-import { periodLabel, periodRange, shiftPeriod, TYPES, TYPE_COLOR } from '../lib/format';
+import { currentPeriod, periodLabel, periodRange, shiftPeriod, TYPES, TYPE_COLOR } from '../lib/format';
 
 export const ChevronLeft = ({ size = 18 }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
@@ -18,6 +18,7 @@ export const PencilIcon = ({ size = 15 }) => (
 export function MonthNav() {
   const { period, setPeriod, startDay } = useData();
   const r = periodRange(period, startDay);
+  const now = currentPeriod(startDay);
   return (
     <div className="month-nav">
       <button className="iconbtn" aria-label="이전 달" onClick={() => setPeriod(shiftPeriod(period, -1))}><ChevronLeft /></button>
@@ -26,6 +27,7 @@ export function MonthNav() {
         <div className="rng">{r.start} ~ {r.end}</div>
       </div>
       <button className="iconbtn" aria-label="다음 달" onClick={() => setPeriod(shiftPeriod(period, 1))}><ChevronRight /></button>
+      <button className="ghost month-now" disabled={period === now} aria-label="당월로 이동" onClick={() => setPeriod(now)}>당월</button>
     </div>
   );
 }

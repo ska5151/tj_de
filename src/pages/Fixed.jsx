@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useData, useToast } from '../lib/store';
 import { daysBetween, dueDateInPeriod, formatAmountInput, parseAmount, parseYmd, periodLabel, periodRange, shiftPeriod, today, won, ymd } from '../lib/format';
-import { MonthNav, PencilIcon, Sheet } from '../components/ui';
+import { MonthNav, PencilIcon, Sheet, useIsDesktop } from '../components/ui';
 
 /** 해당 달에 적용되는 고정지출인지 ('YYYY-MM'은 문자열 비교로 순서 비교 가능) */
 const activeIn = (it, period) =>
@@ -143,6 +143,7 @@ export default function Fixed() {
   const [paid, setPaid] = useState(new Map()); // fixed_id → 가계부 transaction_id (없으면 null)
   const [pending, setPending] = useState(new Set()); // 처리 중인 항목 (연타 방지)
   const [edit, setEdit] = useState(null); // null | {} | item
+  const desk = useIsDesktop();
 
   const load = useCallback(async () => {
     const [f, p] = await Promise.all([
@@ -233,7 +234,18 @@ export default function Fixed() {
         </p>
       </section>
 
-      <ul aria-label="고정지출 목록" className="card fx-list">
+      {!desk && (
+        <ul aria-label="고정지출 목록" className="fx-cards">
+          {view === null && <li className="card empty">loading…</li>}
+          {view && view.rows.length === 0 && <li className="card empty">등록된 고정지출이 없어요. 월세 · 구독 · 보험 등을 추가해 보세요.</li>}
+          {view?.rows.map((it) => (
+            <FixedCard key={it.id} it={it} busy={pending.has(it.id)} onToggle={() => toggle(it)} onEdit={() => setEdit(it)}
+              asset={assetMap[it.asset_id]?.name} cat={catMap[it.category_id]?.name} />
+          ))}
+        </ul>
+      )}
+
+      {desk && <ul aria-label="고정지출 목록" className="card fx-list">
         {view === null && <li className="empty">loading…</li>}
         {view && view.rows.length === 0 && <li className="empty">등록된 고정지출이 없어요. 월세 · 구독 · 보험 등을 추가해 보세요.</li>}
         {view?.rows.map((it) => (
@@ -266,7 +278,7 @@ export default function Fixed() {
             <button className="xbtn" aria-label={`${it.name} 편집`} onClick={() => setEdit(it)} style={{ marginRight: 6 }}><PencilIcon /></button>
           </li>
         ))}
-      </ul>
+      </ul>}
 
       <div style={{ padding: '14px 16px 0' }}>
         <button className="dashed" onClick={() => setEdit({})}>+ 고정지출 추가</button>
@@ -274,6 +286,35 @@ export default function Fixed() {
 
       {edit && <FixedSheet item={edit} all={items ?? []} period={period} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
     </main>
+  );
+}
+
+/** 모바일 고정지출 카드 (체크박스를 직접 눌러야 결제 체크) */
+function FixedCard({ it, busy, onToggle, onEdit, asset, cat }) {
+  const tone = it.isPaid ? 'var(--green)' : it.status === '미결제' ? 'var(--red)' : 'var(--orange)';
+  return (
+    <li className={'fx-card' + (it.isPaid ? ' paid' : '')}>
+      <label className="fx-chk">
+        <input type="checkbox" aria-label={`${it.name} 결제 체크`} checked={it.isPaid} disabled={busy} onChange={onToggle} />
+      </label>
+      <div className="fx-body">
+        <div className="fx-head">
+          <span className="fx-name">{it.name}</span>
+          {isOneOff(it) && <span className="chip" style={{ color: 'var(--purple)', borderColor: 'var(--purple)' }}>이번 달만</span>}
+          <button className="xbtn" aria-label={`${it.name} 편집`} onClick={onEdit}><PencilIcon /></button>
+        </div>
+        <div className="fx-amt">
+          <span className="fx-a">{won(it.amount)}원</span>
+          <span className="fx-status" style={{ color: tone }}>{it.status}</span>
+        </div>
+        <div className="fx-meta">
+          <span className="chip">{it.day == null ? '매월 유동' : `매월 ${it.day}일`}</span>
+          {asset && <span className="chip">{asset}</span>}
+          {cat && <span className="chip">{cat}</span>}
+        </div>
+        {it.memo && <p className="fx-memo" title={it.memo}>{it.memo}</p>}
+      </div>
+    </li>
   );
 }
 

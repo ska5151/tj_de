@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { useData, useToast } from '../lib/store';
-import { formatAmountInput, parseAmount, TYPE_LABEL, won } from '../lib/format';
+import { useData, useFixedTxIds, useToast } from '../lib/store';
+import { formatAmountInput, mergeTags, parseAmount, TYPE_LABEL, won } from '../lib/format';
 import { Sheet, TypeSeg } from './ui';
+import TagInput from './TagInput';
 
 /** 가계부 내역 수정 시트 */
 export default function TxSheet({ tx, onClose }) {
@@ -15,6 +16,11 @@ export default function TxSheet({ tx, onClose }) {
   const [asset, setAsset] = useState(tx.asset_id ?? '');
   const [toAsset, setToAsset] = useState(tx.to_asset_id ?? '');
   const [memo, setMemo] = useState(tx.memo ?? '');
+  const [tags, setTags] = useState(tx.tags ?? []);
+  const [tagDraft, setTagDraft] = useState('');
+  const [fixed, setFixed] = useState(!!tx.is_fixed);
+  // 고정관리 결제 체크로 등록된 내역은 항상 고정지출 (여기서 해제 불가)
+  const linked = !!useFixedTxIds()?.has(tx.id);
   const [busy, setBusy] = useState(false);
 
   const cats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
@@ -36,6 +42,8 @@ export default function TxSheet({ tx, onClose }) {
       asset_id: asset || null,
       to_asset_id: type === 'move' ? toAsset || null : null,
       memo: memo.trim() || null,
+      tags: mergeTags(tags, tagDraft),
+      is_fixed: type === 'out' && fixed,
     }).eq('id', tx.id);
     setBusy(false);
     if (error) { toast(error.message, false); return; }
@@ -95,6 +103,18 @@ export default function TxSheet({ tx, onClose }) {
         <label className="field"><span className="lbl">메모</span>
           <input className="inp" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="무엇에 썼나요?" maxLength={100} />
         </label>
+        <div className="field"><label className="lbl" htmlFor="tx-tag">해시태그</label>
+          <TagInput id="tx-tag" tags={tags} onTags={setTags} draft={tagDraft} onDraft={setTagDraft} />
+        </div>
+        {type === 'out' && (
+          <label className="fixed-chk">
+            <input type="checkbox" checked={linked || fixed} disabled={linked} onChange={(e) => setFixed(e.target.checked)} />
+            <span>
+              <span className="t">고정지출</span>
+              <span className="d">{linked ? '고정관리에서 결제 체크로 등록된 내역이에요' : '가계부 고정지출 합계에 포함'}</span>
+            </span>
+          </label>
+        )}
         <button className="btn-primary" style={{ height: 48 }} disabled={busy}>{busy ? '저장 중…' : '저장하기'}</button>
         <button type="button" className="ghost danger" onClick={del}>삭제</button>
       </form>

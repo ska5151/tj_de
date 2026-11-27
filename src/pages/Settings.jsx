@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange, won } from '../lib/format';
 import { useData, useToast } from '../lib/store';
-import { GripIcon, Sheet, TypeSeg, XIcon } from '../components/ui';
+import { GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
 
 const KINDS = ['입출금', '저축', '신용카드', '현금'];
@@ -40,6 +40,7 @@ export default function Settings() {
 function Categories() {
   const { categories, setCategories, touch } = useData();
   const toast = useToast();
+  const desk = useIsDesktop();
   const [type, setType] = useState('out');
   const [name, setName] = useState('');
   const list = categories.filter((c) => c.type === type);
@@ -98,7 +99,28 @@ function Categories() {
         <span className="mono" style={{ fontSize: 13, color: 'var(--fg-2)' }}>{type === 'out' ? `합계 ${won(sum)}원` : '예산 없음'}</span>
       </div>
       <TypeSeg value={type} onChange={setType} role="tablist" onPanel />
-      <ul className="card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+      {!desk && (
+        <ul className="cat-cards">
+          {view.length === 0 && <li className="card empty">등록된 카테고리가 없어요. 아래에서 추가해 주세요.</li>}
+          {view.map((c) => (
+            <li key={c.id} ref={itemRef(c.id)} className={'cat-card' + (dragId === c.id ? ' dragging' : '')}>
+              <div className="cat-card-top">
+                <button {...handleProps(c.id)} aria-label={`${c.name} 순서 변경 (드래그 또는 위·아래 화살표)`}><GripIcon /></button>
+                <CategoryName c={c} onSave={rename} />
+                <button className="xbtn" aria-label={`${c.name} 삭제`} onClick={() => del(c)}><XIcon /></button>
+              </div>
+              {type === 'out' && <BudgetInput c={c} onSave={saveBudget} card />}
+            </li>
+          ))}
+          <li className="card" style={{ padding: 8 }}>
+            <form onSubmit={add} style={{ display: 'flex', gap: 8, width: '100%' }}>
+              <input className="inp" aria-label="새 카테고리 이름" placeholder="새 카테고리" style={{ flex: 1, minWidth: 0 }} value={name} onChange={(e) => setName(e.target.value)} maxLength={20} />
+              <button className="ghost green">추가</button>
+            </form>
+          </li>
+        </ul>
+      )}
+      {desk && <ul className="card" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
         {view.length === 0 && (
           <li className="cat-row" style={{ color: 'var(--fg-3)', fontSize: 14 }}>등록된 카테고리가 없어요. 아래에서 추가해 주세요.</li>
         )}
@@ -116,7 +138,7 @@ function Categories() {
             <button className="ghost green">추가</button>
           </form>
         </li>
-      </ul>
+      </ul>}
     </section>
   );
 }
@@ -159,14 +181,14 @@ function CategoryName({ c, onSave }) {
   );
 }
 
-function BudgetInput({ c, onSave }) {
+function BudgetInput({ c, onSave, card = false }) {
   const [val, setVal] = useState(c.budget ? won(c.budget) : '');
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>예산</span>
+    <label className={card ? 'cat-card-budget' : undefined} style={card ? undefined : { display: 'flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ fontSize: card ? 13 : 12, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>{card ? '월 예산' : '예산'}</span>
       <input
         className="inp mono" aria-label={`${c.name} 예산`} inputMode="numeric" placeholder="0"
-        style={{ width: 120, textAlign: 'right', height: 40 }}
+        style={card ? undefined : { width: 120, textAlign: 'right', height: 40 }}
         value={val}
         onChange={(e) => setVal(formatAmountInput(e.target.value))}
         onBlur={() => onSave(c, val)}
@@ -181,6 +203,7 @@ function BudgetInput({ c, onSave }) {
 function Assets() {
   const { assets, setAssets, balances } = useData();
   const toast = useToast();
+  const desk = useIsDesktop();
   const [edit, setEdit] = useState(null);
   const { view, dragId, itemRef, handleProps } = useDragSort(assets, (ids) =>
     saveOrder({ table: 'assets', rows: assets, ids, all: assets, setAll: setAssets, toast })
@@ -209,10 +232,16 @@ function Assets() {
               </div>
               <button className="ghost" aria-label={`${a.name} 편집`} style={{ height: 36, padding: '0 12px', fontSize: 13 }} onClick={() => setEdit(a)}>편집</button>
             </div>
+            {!desk && (
+              <div className="asset-bal">
+                <span className="k">현재 잔액</span>
+                <span className="v" style={{ color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</span>
+              </div>
+            )}
             <dl className="asset-dl">
               <dt>{numLabel}</dt><dd>{num || '-'}</dd>
               <dt>기초금액</dt><dd style={{ fontWeight: 700 }}>{won(a.base_amount)}원</dd>
-              <dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd>
+              {desk && <><dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd></>}
             </dl>
           </article>
         );

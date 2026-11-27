@@ -163,3 +163,30 @@ export function useFixedTxIds() {
   }, [rev]);
   return ids;
 }
+
+/** 최근에 쓴 해시태그 (많이 쓴 순) — 입력 시 추천용 */
+export function useTagList() {
+  const { rev } = useData();
+  const [tags, setTags] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    supabase.from('transactions').select('tags').order('date', { ascending: false }).limit(1000)
+      .then(({ data, error }) => {
+        if (!alive || error) return; // tags 컬럼이 없으면 추천 없이 동작
+        const cnt = new Map();
+        data.forEach((r) => (r.tags || []).forEach((t) => cnt.set(t, (cnt.get(t) || 0) + 1)));
+        setTags([...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t));
+      });
+    return () => { alive = false; };
+  }, [rev]);
+  return tags;
+}
+
+/**
+ * 고정지출 내역 판별 함수 (불러오기 전에는 null)
+ * 고정관리 결제 체크로 등록된 내역 + 가계부에서 직접 고정지출로 체크한 내역(is_fixed)
+ */
+export function useIsFixed() {
+  const ids = useFixedTxIds();
+  return useMemo(() => ids && ((t) => !!t.is_fixed || ids.has(t.id)), [ids]);
+}

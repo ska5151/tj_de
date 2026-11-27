@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useData, useToast } from '../lib/store';
-import { formatAmountInput, parseAmount, today, TYPE_LABEL } from '../lib/format';
+import { formatAmountInput, mergeTags, parseAmount, today, TYPE_LABEL } from '../lib/format';
 import { TypeSeg } from './ui';
+import TagInput from './TagInput';
 
 export default function EntryForm({ desktop = false }) {
   const { categories, assets, touch } = useData();
@@ -14,6 +15,9 @@ export default function EntryForm({ desktop = false }) {
   const [asset, setAsset] = useState('');
   const [toAsset, setToAsset] = useState('');
   const [memo, setMemo] = useState('');
+  const [tags, setTags] = useState([]);
+  const [tagDraft, setTagDraft] = useState('');
+  const [fixed, setFixed] = useState(false); // 고정지출로 등록 (지출만)
   const [busy, setBusy] = useState(false);
   const amtRef = useRef();
   const p = desktop ? 'd-' : '';
@@ -40,11 +44,13 @@ export default function EntryForm({ desktop = false }) {
       asset_id: asset || null,
       to_asset_id: type === 'move' ? toAsset || null : null,
       memo: memo.trim() || null,
+      tags: mergeTags(tags, tagDraft),
+      is_fixed: type === 'out' && fixed,
     });
     setBusy(false);
     if (error) { toast(error.message, false); return; }
-    toast(`${TYPE_LABEL[type]} ${amt}원 등록`);
-    setAmt(''); setMemo('');
+    toast(`${type === 'out' && fixed ? '고정지출' : TYPE_LABEL[type]} ${amt}원 등록`);
+    setAmt(''); setMemo(''); setTags([]); setTagDraft(''); setFixed(false);
     touch();
     amtRef.current?.focus();
   };
@@ -112,6 +118,21 @@ export default function EntryForm({ desktop = false }) {
         <label className="lbl" htmlFor={p + 'memo'}>메모</label>
         <input id={p + 'memo'} className="inp" placeholder="무엇에 썼나요?" value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={100} />
       </div>
+
+      <div className="field">
+        <label className="lbl" htmlFor={p + 'tag'}>해시태그</label>
+        <TagInput id={p + 'tag'} tags={tags} onTags={setTags} draft={tagDraft} onDraft={setTagDraft} />
+      </div>
+
+      {type === 'out' && (
+        <label className="fixed-chk">
+          <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />
+          <span>
+            <span className="t">고정지출로 등록</span>
+            <span className="d">가계부 고정지출 합계에 포함 · 대시보드에서 제외 가능</span>
+          </span>
+        </label>
+      )}
 
       <button type="submit" className="btn-primary" style={{ height: 48 }} disabled={busy}>
         {busy ? '등록 중…' : '등록하기'}

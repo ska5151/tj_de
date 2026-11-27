@@ -53,6 +53,11 @@ create table if not exists public.transactions (
   created_at timestamptz not null default now()
 );
 create index if not exists transactions_user_date on public.transactions(user_id, date desc);
+-- 기존 DB 마이그레이션: 해시태그 ('#' 없이 저장, 예: {여행,친구})
+alter table public.transactions add column if not exists tags text[] not null default '{}';
+create index if not exists transactions_tags on public.transactions using gin (tags);
+-- 기존 DB 마이그레이션: 가계부에서 직접 고정지출로 체크한 내역 (고정관리 결제 체크로 등록된 내역은 fixed_payments 로 판별)
+alter table public.transactions add column if not exists is_fixed boolean not null default false;
 
 -- ---------- fixed expenses ----------
 create table if not exists public.fixed_expenses (
