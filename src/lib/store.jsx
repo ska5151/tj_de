@@ -147,6 +147,41 @@ export function useTransactions(start, end) {
   return { rows, error, setRows };
 }
 
+/**
+ * 전체 기간 거래 조회 (검색용). enabled 일 때만 불러옴, 불러오기 전에는 rows = null
+ * Supabase 는 한 번에 최대 1000행이라 나눠서 받는다
+ */
+export function useAllTransactions(enabled) {
+  const { rev } = useData();
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    (async () => {
+      const PAGE = 1000;
+      const out = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error: e } = await supabase
+          .from('transactions')
+          .select('*')
+          .order('date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id')
+          .range(from, from + PAGE - 1);
+        if (!alive) return;
+        if (e) { setError(e.message); return; }
+        out.push(...data);
+        if (data.length < PAGE) break;
+      }
+      setRows(out);
+      setError(null);
+    })();
+    return () => { alive = false; };
+  }, [enabled, rev]);
+  return { rows: enabled ? rows : null, error: enabled ? error : null };
+}
+
 /** 고정관리 결제 체크로 가계부에 등록된 내역 id 집합 (불러오기 전에는 null) */
 export function useFixedTxIds() {
   const { rev } = useData();

@@ -3,13 +3,14 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useData } from '../lib/store';
 import { periodLabel } from '../lib/format';
-import { Loading } from './ui';
+import { Loading, PlusIcon, Sheet, TAB_ICONS } from './ui';
+import EntryForm from './EntryForm';
 
 const TABS = [
-  { to: '/', label: '가계부', path: '' },
-  { to: '/fixed', label: '고정관리', path: '/fixed' },
-  { to: '/dashboard', label: '대시보드', path: '/stats' },
-  { to: '/settings', label: '설정', path: null },
+  { to: '/', label: '가계부', path: '', icon: 'ledger' },
+  { to: '/fixed', label: '고정관리', path: '/fixed', icon: 'fixed' },
+  { to: '/dashboard', label: '대시보드', path: '/stats', icon: 'dashboard' },
+  { to: '/settings', label: '설정', path: null, icon: 'settings' },
 ];
 
 export default function Layout() {
@@ -17,6 +18,7 @@ export default function Layout() {
   const loc = useLocation();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false); // 모바일 빠른 등록 시트
   const menuRef = useRef();
 
   // 데스크톱 단축키: Alt(⌥)/⌘/Ctrl + 1~4
@@ -39,7 +41,7 @@ export default function Layout() {
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
 
-  useEffect(() => setOpen(false), [loc.pathname]);
+  useEffect(() => { setOpen(false); setAdding(false); }, [loc.pathname]);
 
   if (error) {
     return (
@@ -88,8 +90,8 @@ export default function Layout() {
           <nav aria-label="화면 탭" className="tabs">
             {TABS.map((t, i) => (
               <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => 'tab' + (isActive ? ' on' : '')}>
-                <span className="k k-m">{i + 1}</span>
-                <span className="k k-d">⌘{i + 1}</span>
+                {TAB_ICONS[t.icon]}
+                <span className="k">⌘{i + 1}</span>
                 {t.label}
               </NavLink>
             ))}
@@ -97,6 +99,15 @@ export default function Layout() {
         </div>
       </header>
       <Outlet />
+      {/* 모바일 빠른 등록 (데스크톱은 CSS 로 숨김 — 가계부 화면에 입력창이 항상 있음) */}
+      {active.path !== null && (
+        <button type="button" className="fab" aria-label="새 내역 등록" onClick={() => setAdding(true)}><PlusIcon /></button>
+      )}
+      {adding && (
+        <Sheet title="new entry" onClose={() => setAdding(false)}>
+          <EntryForm sheet onDone={() => setAdding(false)} />
+        </Sheet>
+      )}
     </div>
   );
 }

@@ -5,22 +5,28 @@ import { formatAmountInput, mergeTags, parseAmount, today, TYPE_LABEL } from '..
 import { TypeSeg } from './ui';
 import TagInput from './TagInput';
 
-export default function EntryForm({ desktop = false }) {
+/**
+ * 새 내역 등록 폼
+ * - desktop: 데스크톱 가계부 왼쪽 패널
+ * - sheet: 모바일 빠른 등록 시트 안 (카드 테두리·제목 없이, 등록하면 onDone)
+ */
+export default function EntryForm({ desktop = false, sheet = false, onDone }) {
   const { categories, assets, touch } = useData();
   const toast = useToast();
   const [type, setType] = useState('out');
   const [amt, setAmt] = useState('');
   const [date, setDate] = useState(today());
   const [cat, setCat] = useState('');
-  const [asset, setAsset] = useState('');
-  const [toAsset, setToAsset] = useState('');
+  // 자산: null = 아직 안 고름 (자산 목록이 오면 기본값으로), '' = 없음 (이체에서만 선택 가능)
+  const [asset, setAsset] = useState(null);
+  const [toAsset, setToAsset] = useState(null);
   const [memo, setMemo] = useState('');
   const [tags, setTags] = useState([]);
   const [tagDraft, setTagDraft] = useState('');
   const [fixed, setFixed] = useState(false); // 고정지출로 등록 (지출만)
   const [busy, setBusy] = useState(false);
   const amtRef = useRef();
-  const p = desktop ? 'd-' : '';
+  const p = desktop ? 'd-' : sheet ? 's-' : ''; // 한 화면에 폼이 두 개 있을 수 있어 id 를 구분
 
   const cats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
 
@@ -28,15 +34,18 @@ export default function EntryForm({ desktop = false }) {
     if (!cats.find((c) => c.id === cat)) setCat(cats[0]?.id ?? '');
   }, [cats, cat]);
   useEffect(() => {
-    if (!assets.find((a) => a.id === asset)) setAsset(assets[0]?.id ?? '');
-    if (!assets.find((a) => a.id === toAsset)) setToAsset(assets[1]?.id ?? assets[0]?.id ?? '');
-  }, [assets, asset, toAsset]);
+    const ok = (id) => assets.some((a) => a.id === id);
+    // 지출·수입에는 '없음'이 없으므로 이체에서 '없음'을 고른 채 유형을 바꾸면 기본 자산으로
+    if (!(ok(asset) || (asset === '' && type === 'move'))) setAsset(assets[0]?.id ?? null);
+    if (!(ok(toAsset) || toAsset === '')) setToAsset(assets[1]?.id ?? assets[0]?.id ?? null);
+  }, [assets, asset, toAsset, type]);
 
   const submit = async (e) => {
     e.preventDefault();
     const amount = parseAmount(amt);
     if (!amount) { toast('금액을 입력해 주세요', false); amtRef.current?.focus(); return; }
     if (type === 'move' && asset && asset === toAsset) { toast('출금·입금 자산이 같아요', false); return; }
+    if (type === 'move' && assets.length > 0 && !asset && !toAsset) { toast('출금·입금 자산 중 하나는 골라 주세요', false); return; }
     setBusy(true);
     const { error } = await supabase.from('transactions').insert({
       type, amount, date,
@@ -52,22 +61,25 @@ export default function EntryForm({ desktop = false }) {
     toast(`${type === 'out' && fixed ? '고정지출' : TYPE_LABEL[type]} ${amt}원 등록`);
     setAmt(''); setMemo(''); setTags([]); setTagDraft(''); setFixed(false);
     touch();
-    amtRef.current?.focus();
+    if (onDone) onDone();
+    else amtRef.current?.focus();
   };
 
   return (
-    <form aria-label="새 내역 등록" className="entry" onSubmit={submit}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h2 className="mono" style={{ margin: 0, fontSize: desktop ? 14 : 13, fontWeight: 500, color: 'var(--green)' }}>&gt; new entry_</h2>
-        {!desktop && <span className="mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>⏎ 등록</span>}
-      </div>
+    <form aria-label="새 내역 등록" className={'entry' + (sheet ? ' bare' : '')} onSubmit={submit}>
+      {!sheet && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <h2 className="mono" style={{ margin: 0, fontSize: desktop ? 14 : 13, fontWeight: 500, color: 'var(--green)' }}>&gt; new entry_</h2>
+          {!desktop && <span className="mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>⏎ 등록</span>}
+        </div>
+      )}
 
       <TypeSeg value={type} onChange={setType} />
 
       <div className="field">
         <label className="lbl" htmlFor={p + 'amt'}>금액</label>
         <div className="amt-wrap">
-          <input id={p + 'amt'} ref={amtRef} className="inp" inputMode="numeric" placeholder="0" autoComplete="off"
+          <input id={p + 'amt'} ref={amtRef} className="inp" inputMode="numeric" placeholder="0" autoComplete="off" autoFocus={sheet}
             value={amt} onChange={(e) => setAmt(formatAmountInput(e.target.value))} />
           <span className="won">원</span>
         </div>
@@ -90,15 +102,15 @@ export default function EntryForm({ desktop = false }) {
           <>
             <div className="field">
               <label className="lbl" htmlFor={p + 'as'}>출금 자산</label>
-              <select id={p + 'as'} className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>
-                {assets.length === 0 && <option value="">없음</option>}
+              <select id={p + 'as'} className="inp" value={asset ?? ''} onChange={(e) => setAsset(e.target.value)}>
+                <option value="">없음</option>
                 {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
             <div className="field">
               <label className="lbl" htmlFor={p + 'to'}>입금 자산</label>
-              <select id={p + 'to'} className="inp" value={toAsset} onChange={(e) => setToAsset(e.target.value)}>
-                {assets.length === 0 && <option value="">없음</option>}
+              <select id={p + 'to'} className="inp" value={toAsset ?? ''} onChange={(e) => setToAsset(e.target.value)}>
+                <option value="">없음</option>
                 {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
@@ -106,7 +118,7 @@ export default function EntryForm({ desktop = false }) {
         ) : (
           <div className="field">
             <label className="lbl" htmlFor={p + 'as'}>자산</label>
-            <select id={p + 'as'} className="inp" value={asset} onChange={(e) => setAsset(e.target.value)}>
+            <select id={p + 'as'} className="inp" value={asset ?? ''} onChange={(e) => setAsset(e.target.value)}>
               {assets.length === 0 && <option value="">없음</option>}
               {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>

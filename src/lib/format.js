@@ -4,13 +4,33 @@ export const TYPES = [
   ['move', '이체'],
 ];
 export const TYPE_LABEL = { out: '지출', in: '수입', move: '이체' };
-export const TYPE_COLOR = { out: 'var(--orange)', in: 'var(--blue)', move: 'var(--purple)' };
+// 색 규칙 (styles.css 의 --c-* 토큰): 수입·정상 = 초록, 지출 = 주황, 초과·경고 = 빨강, 이체·고정지출 = 보라, 정보 = 파랑
+export const TYPE_COLOR = { out: 'var(--c-out)', in: 'var(--c-in)', move: 'var(--c-move)' };
 export const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
 export const won = (n) => Math.round(Number(n) || 0).toLocaleString('ko-KR');
 
 export const signed = (type, n) =>
   type === 'out' ? '-' + won(n) : type === 'in' ? '+' + won(n) : won(n);
+
+/**
+ * 축약 금액 (차트·달력처럼 좁은 곳, 숫자 3자 이내): 900 · 8.5천 · 2.1만 · 27만 · 123만 · 1.2억
+ * 상세 금액은 항상 won(n) + '원'
+ */
+export const wonShort = (n) => {
+  n = Math.round(Number(n) || 0);
+  const f = (x) => String(Number(x.toFixed(1)));
+  if (n < 1000) return String(n);
+  if (n < 9950) return f(n / 1000) + '천';
+  if (n < 99500) return f(n / 10000) + '만';
+  if (n < 99950000) return Math.round(n / 10000) + '만';
+  return f(n / 100000000) + '억';
+};
+
+/** 예산 사용 단계 — 80% 미만 ok · 80% 이상 warn · 초과 fail · 예산 없음 null */
+export const budgetLevel = (spent, budget) =>
+  budget > 0 ? (spent > budget ? 'fail' : spent >= budget * 0.8 ? 'warn' : 'ok') : null;
+export const LEVEL_TAG = { ok: '[ ok ]', warn: '[warn]', fail: '[fail]' };
 
 export const signedTotal = (n) => (n > 0 ? '+' : n < 0 ? '-' : '') + won(Math.abs(n));
 

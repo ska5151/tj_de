@@ -15,6 +15,41 @@ export const PencilIcon = ({ size = 15 }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg>
 );
 
+export const SearchIcon = ({ size = 18 }) => (
+  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+);
+
+export const PlusIcon =({ size = 26 }) => (
+  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+);
+
+/** 하단 탭바 아이콘 */
+const TabSvg = ({ children }) => (
+  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+export const TAB_ICONS = {
+  ledger: <TabSvg><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></TabSvg>,
+  fixed: <TabSvg><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /><path d="M9 15l2 2 4-4" /></TabSvg>,
+  dashboard: <TabSvg><path d="M4 20V10M10 20V4M16 20v-7M21 20H3" /></TabSvg>,
+  settings: <TabSvg><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></TabSvg>,
+};
+
+/**
+ * 빈 화면 — 터미널 출력처럼
+ *   $ ls ~/2026-11
+ *   0 items
+ *   이 달의 기록이 없어요.
+ */
+export function Empty({ cmd, children, as: Tag = 'div', card = true }) {
+  return (
+    <Tag className={'empty term' + (card ? ' card' : '')}>
+      <span className="cmd"><span className="c-green">$</span> {cmd}</span>
+      <span className="out">0 items</span>
+      {children && <span className="msg">{children}</span>}
+    </Tag>
+  );
+}
+
 export function MonthNav() {
   const { period, setPeriod, startDay } = useData();
   const r = periodRange(period, startDay);

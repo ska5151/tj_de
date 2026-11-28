@@ -35,6 +35,7 @@ export default function TxSheet({ tx, onClose }) {
     if (!amount) { toast('금액을 입력해 주세요', false); return; }
     if (!date) { toast('날짜를 입력해 주세요', false); return; }
     if (type === 'move' && asset && asset === toAsset) { toast('출금·입금 자산이 같아요', false); return; }
+    if (type === 'move' && assets.length > 0 && !asset && !toAsset) { toast('출금·입금 자산 중 하나는 골라 주세요', false); return; }
     setBusy(true);
     const { error } = await supabase.from('transactions').update({
       type, amount, date,

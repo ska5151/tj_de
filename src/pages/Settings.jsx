@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange, won } from '../lib/format';
 import { useData, useToast } from '../lib/store';
-import { GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
+import { Empty, GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
 
 const KINDS = ['입출금', '저축', '신용카드', '현금'];
@@ -101,7 +101,7 @@ function Categories() {
       <TypeSeg value={type} onChange={setType} role="tablist" onPanel />
       {!desk && (
         <ul className="cat-cards">
-          {view.length === 0 && <li className="card empty">등록된 카테고리가 없어요. 아래에서 추가해 주세요.</li>}
+          {view.length === 0 && <Empty as="li" cmd="config ls categories">등록된 카테고리가 없어요. 아래에서 추가해 주세요.</Empty>}
           {view.map((c) => (
             <li key={c.id} ref={itemRef(c.id)} className={'cat-card' + (dragId === c.id ? ' dragging' : '')}>
               <div className="cat-card-top">
@@ -215,7 +215,7 @@ function Assets() {
         <h2 id="s-asset" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>자산</h2>
         <button className="ghost green" onClick={() => setEdit({})}>+ 자산 추가</button>
       </div>
-      {assets.length === 0 && <div className="card empty">등록된 자산이 없어요.</div>}
+      {assets.length === 0 && <Empty cmd="config ls assets">등록된 자산이 없어요.</Empty>}
       {view.map((a) => {
         const now = balances[a.id] ?? Number(a.base_amount);
         const numLabel = a.kind === '신용카드' ? '카드 · 결제일' : a.kind === '현금' ? '메모' : '계좌번호';
@@ -235,13 +235,13 @@ function Assets() {
             {!desk && (
               <div className="asset-bal">
                 <span className="k">현재 잔액</span>
-                <span className="v" style={{ color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</span>
+                <span className="v" style={{ color: now >= 0 ? 'var(--c-ok)' : 'var(--c-fail)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</span>
               </div>
             )}
             <dl className="asset-dl">
               <dt>{numLabel}</dt><dd>{num || '-'}</dd>
               <dt>기초금액</dt><dd style={{ fontWeight: 700 }}>{won(a.base_amount)}원</dd>
-              {desk && <><dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--blue)' : 'var(--orange)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd></>}
+              {desk && <><dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--c-ok)' : 'var(--c-fail)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd></>}
             </dl>
           </article>
         );

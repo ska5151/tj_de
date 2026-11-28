@@ -54,7 +54,7 @@ function NotConfigured() {
   return (
     <div className="auth">
       <div className="auth-mid mono" style={{ gap: 12, fontSize: 13, lineHeight: 1.8 }}>
-        <div className="c-orange">[fail] Supabase 환경변수가 없습니다</div>
+        <div className="c-fail">[fail] Supabase 환경변수가 없습니다</div>
         <div className="c-2">프로젝트 루트에 <span className="c-fg">.env</span> 파일을 만들고 아래 값을 채운 뒤 dev 서버를 다시 시작하세요.</div>
         <pre className="term" style={{ padding: 12, margin: 0, whiteSpace: 'pre-wrap', color: 'var(--fg)' }}>
 VITE_SUPABASE_URL=https://xxxx.supabase.co{'\n'}VITE_SUPABASE_ANON_KEY=eyJ...
