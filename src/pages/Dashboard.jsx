@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useData, useIsFixed, useTransactions } from '../lib/store';
-import { periodLabel, periodOf, periodRange, shiftPeriod, TYPE_LABEL, won } from '../lib/format';
+import { daysBetween, parseYmd, periodLabel, periodOf, periodRange, shiftPeriod, today, TYPE_LABEL, won } from '../lib/format';
 import { MonthNav } from '../components/ui';
 
 const MODES = [['cat', '카테고리'], ['asset', '자산'], ['tag', '해시태그'], ['kind', '구분']];
@@ -10,7 +10,8 @@ const KIND = {
   fixed: ['고정지출', 'var(--orange)'],
   move: ['이체', 'var(--purple)'],
 };
-const EX_KEY = 'dash.excludeFixed';
+// 기본값을 '제외'로 바꾸면서 키를 새로 둠 (이전 키에는 첫 방문 때 '포함'이 저장돼 있어 새 기본값이 안 먹힘)
+const EX_KEY = 'dash.excludeFixed.v2';
 const sum = (list) => list.reduce((s, t) => s + Number(t.amount), 0);
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
@@ -18,8 +19,8 @@ export default function Dashboard() {
   const { period, startDay, categories, catMap, assets, assetMap } = useData();
   const [mode, setMode] = useState('cat');
   const [open, setOpen] = useState(null); // 펼친 항목 `${mode}:${key}`
-  // 고정지출 제외 여부 (기기에 기억, 기본 = 포함)
-  const [exFixed, setExFixed] = useState(() => localStorage.getItem(EX_KEY) === '1');
+  // 고정지출 제외 여부 (기기에 기억, 기본 = 제외)
+  const [exFixed, setExFixed] = useState(() => localStorage.getItem(EX_KEY) !== '0');
   useEffect(() => { localStorage.setItem(EX_KEY, exFixed ? '1' : '0'); }, [exFixed]);
 
   const first = shiftPeriod(period, -5);
@@ -31,6 +32,16 @@ export default function Dashboard() {
     const rows = exFixed ? allRows.filter((t) => !isFixed(t)) : allRows;
     const fixedCur = allRows.filter((t) => isFixed(t) && periodOf(t.date, startDay) === period);
     const fixedInfo = { n: fixedCur.length, amt: sum(fixedCur) };
+
+    // 무지출일 — 고정지출을 뺀 지출이 한 건도 없는 날 (토글과 무관하게 항상 고정지출 제외)
+    // 진행 중인 달은 오늘까지, 지난 달은 기간 전체, 다가올 달은 0일
+    const range = periodRange(period, startDay);
+    const until = today() < range.end ? today() : range.end;
+    const elapsed = until < range.start ? 0 : daysBetween(parseYmd(range.start), parseYmd(until)) + 1;
+    const spentDays = new Set(
+      allRows.filter((t) => t.type === 'out' && !isFixed(t) && t.date >= range.start && t.date <= until).map((t) => t.date),
+    );
+    const noSpend = { days: elapsed - spentDays.size, elapsed, ongoing: until < range.end };
 
     const keys = Array.from({ length: 6 }, (_, i) => shiftPeriod(first, i));
     const outBy = Object.fromEntries(keys.map((k) => [k, 0]));
@@ -109,7 +120,7 @@ export default function Dashboard() {
     });
     const tmax = Math.max(1, ...trend.map((t) => t.v));
 
-    return { spend, prev, budgetTotal, catRows, assetRows, tagRows, kinds, net: income - spend, trend, tmax, fixedInfo, isFixed };
+    return { spend, prev, budgetTotal, catRows, assetRows, tagRows, kinds, net: income - spend, trend, tmax, fixedInfo, noSpend, isFixed };
   }, [allRows, isFixed, exFixed, first, period, startDay, categories, catMap, assets, assetMap]);
 
   if (error) return <p className="err" style={{ padding: 16 }}>[fail] {error}</p>;
@@ -151,6 +162,16 @@ export default function Dashboard() {
               {v?.fixedInfo.n ? `이번 달 고정지출 ${v.fixedInfo.n}건 ${won(v.fixedInfo.amt)}원` : '이번 달 고정지출 없음'}
             </span>
           </div>
+          {v && v.noSpend.elapsed > 0 && (
+            <div style={{ borderTop: '1px solid var(--line-soft)', paddingTop: 8, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '4px 12px' }}>
+              <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>
+                무지출일 <span className="mono c-green" style={{ fontSize: 16, fontWeight: 700 }}>{v.noSpend.days}일</span>
+              </span>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--fg-3)' }}>
+                {v.noSpend.ongoing ? `오늘까지 ${v.noSpend.elapsed}일 중` : `${v.noSpend.elapsed}일 중`} · 고정지출 제외
+              </span>
+            </div>
+          )}
         </div>
 
         <div role="tablist" aria-label="집계 기준" className="seg on-panel" style={{ gridTemplateColumns: `repeat(${MODES.length},minmax(0,1fr))` }}>
