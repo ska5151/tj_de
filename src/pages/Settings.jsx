@@ -4,6 +4,7 @@ import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange
 import { useData, useToast } from '../lib/store';
 import { Empty, GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
+import { useInstall } from '../lib/pwa';
 
 const KINDS = ['입출금', '저축', '신용카드', '현금'];
 
@@ -30,6 +31,7 @@ export default function Settings() {
         <div className="split">
           <Categories />
           <Period />
+          <Install />
         </div>
       </div>
     </main>
@@ -359,6 +361,45 @@ function Period() {
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
           월급날에 맞추면 한 달 예산을 더 정확하게 볼 수 있어요. 가계부·고정관리·대시보드 모두 이 기준으로 묶입니다.
         </p>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- 앱 설치 (PWA) ---------------- */
+// 상태별 안내 — 버튼은 브라우저가 설치 가능하다고 알려줄 때(available)만 보임
+const INSTALL_MSG = {
+  installed: ['[ ok ]', 'c-ok', '앱으로 설치되어 있어요. 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 쓸 수 있어요.'],
+  available: ['[ -- ]', 'c-blue', '홈 화면이나 바탕화면에 설치하면 앱처럼 바로 열 수 있어요.'],
+  ios: ['[ -- ]', 'c-blue', 'Safari 아래쪽 공유 버튼(□↑)을 누르고 ‘홈 화면에 추가’를 고르세요.'],
+  insecure: ['[fail]', 'c-fail', 'HTTPS 주소에서만 설치할 수 있어요. 배포된 주소로 접속해 주세요.'],
+  waiting: ['[warn]', 'c-warn', '이 브라우저에서는 설치 버튼을 띄울 수 없어요. Chrome · Edge · 삼성 인터넷에서 열거나, 브라우저 메뉴의 ‘앱 설치’ · ‘홈 화면에 추가’를 이용해 주세요.'],
+};
+
+function Install() {
+  const { state, install } = useInstall();
+  const toast = useToast();
+  const [tag, tone, msg] = INSTALL_MSG[state];
+
+  const onInstall = async () => {
+    const r = await install();
+    if (r === 'accepted') toast('앱을 설치했어요');
+    else if (r === 'dismissed') toast('설치를 취소했어요', false);
+  };
+
+  return (
+    <section aria-labelledby="s-install" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="sec">[install]</p>
+      <h2 id="s-install" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>앱 설치</h2>
+      <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="mono" style={{ background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 6, padding: '10px 12px', fontSize: 13, lineHeight: 1.8, color: 'var(--fg-2)' }}>
+          <div><span className="c-green">$</span> pwa status</div>
+          <div><span className={tone}>{tag}</span> {state}</div>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>{msg}</p>
+        {state === 'available' && (
+          <button type="button" className="btn-primary" style={{ height: 48 }} onClick={onInstall}>앱 설치하기</button>
+        )}
       </div>
     </section>
   );
