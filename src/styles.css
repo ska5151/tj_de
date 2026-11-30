@@ -475,3 +475,8 @@ button.cal-cell:hover { border-color: var(--fg-2); }
 .bar-delta.down { color: var(--c-ok); }
 .bar-delta.same, .bar-delta.new { color: var(--fg-3); }
 .hero-move { font-size: 13px; line-height: 1.6; color: var(--fg-2); display: flex; flex-wrap: wrap; gap: 0 12px; }
+
+/* 앱 안 브라우저 안내 (카카오톡 등) */
+.backdrop.inapp { z-index: 60; }
+.inapp-t { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.5; }
+.inapp-d { margin: 0; font-size: 14px; line-height: 1.6; color: var(--fg-2); }
