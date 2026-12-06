@@ -90,10 +90,11 @@ input, select, button { -webkit-tap-highlight-color: transparent; }
 .tab .k { display: none; font-family: var(--mono); font-size: 11px; }
 /* 하단 탭바 + 추가 버튼에 내용이 가리지 않게 */
 .page { padding-bottom: calc(96px + var(--navh) + env(safe-area-inset-bottom)); }
-/* 입력 중(키보드가 열린 동안)에는 하단 탭바·추가 버튼 숨김
-   — 모바일만. 데스크톱은 탭이 상단에 있어 키보드와 무관하므로 숨기지 않음 */
+/* 키보드가 실제로 열려 있는 동안(lib/keyboard.js 가 body 에 kb-open 을 붙임)에만 하단 탭바·추가 버튼 숨김
+   — 모바일만. 입력칸에 포커스만 남고 키보드는 닫힌 경우(Android 뒤로 가기)에는 탭바가 그대로 보임.
+   데스크톱은 탭이 상단에 있어 키보드와 무관하므로 숨기지 않음 */
 @media (max-width: 1023.98px) {
-  body:has(:is(input:not([type="checkbox"]):not([type="date"]), textarea):focus) :is(.tabs, .fab) { display: none; }
+  body.kb-open :is(.tabs, .fab) { display: none; }
 }
 
 /* 빠른 등록 버튼 (모바일) */

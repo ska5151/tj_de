@@ -5,6 +5,7 @@ import { useData } from '../lib/store';
 import { periodLabel } from '../lib/format';
 import { Loading, PlusIcon, Sheet, TAB_ICONS } from './ui';
 import EntryForm from './EntryForm';
+import { watchKeyboard } from '../lib/keyboard';
 
 const TABS = [
   { to: '/', label: '가계부', path: '', icon: 'ledger' },
@@ -20,6 +21,9 @@ export default function Layout() {
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false); // 모바일 빠른 등록 시트
   const menuRef = useRef();
+
+  // 모바일: 키보드가 실제로 열려 있을 때만 하단 탭바를 숨기도록 body 에 kb-open 표시
+  useEffect(() => watchKeyboard(), []);
 
   // 데스크톱 단축키: Alt(⌥)/⌘/Ctrl + 1~4
   useEffect(() => {

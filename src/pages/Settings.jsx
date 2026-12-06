@@ -242,7 +242,6 @@ function Assets() {
             )}
             <dl className="asset-dl">
               <dt>{numLabel}</dt><dd>{num || '-'}</dd>
-              <dt>기초금액</dt><dd style={{ fontWeight: 700 }}>{won(a.base_amount)}원</dd>
               {desk && <><dt>현재 잔액</dt><dd style={{ fontWeight: 700, color: now >= 0 ? 'var(--c-ok)' : 'var(--c-fail)' }}>{(now < 0 ? '-' : '') + won(Math.abs(now))}원</dd></>}
             </dl>
           </article>
