@@ -189,6 +189,13 @@ input[type="date"].inp::-webkit-calendar-picker-indicator { margin-left: 4px; }
   .backdrop { align-items: center; padding: 24px; }
   .sheet { border-radius: 12px; border-bottom: 1px solid var(--line); }
 }
+/* 가운데 확인창 (예/아니요) */
+.backdrop.center { align-items: center; padding: 24px; }
+.dialog { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dialog-title { margin: 0; font-size: 17px; font-weight: 700; text-align: center; }
+.dialog-desc { margin: 0 0 8px; font-size: 13px; line-height: 1.6; color: var(--fg-3); text-align: center; overflow-wrap: anywhere; }
+.dialog-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dialog-btns > button { height: 46px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .span2 { grid-column: span 2; }
 

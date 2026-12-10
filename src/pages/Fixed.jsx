@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useData, useToast } from '../lib/store';
 import { daysBetween, dueDateInPeriod, formatAmountInput, parseAmount, parseYmd, periodLabel, periodRange, shiftPeriod, today, won, ymd } from '../lib/format';
@@ -143,6 +143,7 @@ export default function Fixed() {
   const [paid, setPaid] = useState(new Map()); // fixed_id → 가계부 transaction_id (없으면 null)
   const [pending, setPending] = useState(new Set()); // 처리 중인 항목 (연타 방지)
   const [edit, setEdit] = useState(null); // null | {} | item
+  const [ask, setAsk] = useState(null); // 체크 시 '지출로 등록할까요?' 물어보는 항목
   const desk = useIsDesktop();
 
   const load = useCallback(async () => {
@@ -157,21 +158,31 @@ export default function Fixed() {
 
   useEffect(() => { load(); }, [load]);
 
+  /** 체크박스 클릭: 체크할 땐 가계부 지출 등록 여부를 먼저 물어봄, 해제는 바로 처리 */
+  const onCheck = (it) => {
+    if (pending.has(it.id)) return;
+    if (paid.has(it.id)) toggle(it);
+    else setAsk(it);
+  };
+
   /**
-   * 체크: 가계부에 지출 내역 추가 → 결제 체크 저장 (자산 잔액은 가계부 내역 기준이라 함께 반영)
-   * 해제: 연결된 가계부 내역 삭제 (체크는 cascade 로 함께 삭제) → 남은 체크 삭제
+   * 체크(register): 가계부에 지출 내역 추가 → 결제 체크 저장 (자산 잔액은 가계부 내역 기준이라 함께 반영)
+   * 체크(!register): 가계부 등록 없이 결제 체크만 저장 (transaction_id 비움)
+   * 해제: 연결된 가계부 내역이 있으면 삭제 (체크는 cascade 로 함께 삭제) → 남은 체크 삭제
    */
-  const toggle = async (it) => {
+  const toggle = async (it, register = true) => {
     if (pending.has(it.id)) return;
     const was = paid.has(it.id);
+    const txId = paid.get(it.id);
     setPending((s) => new Set(s).add(it.id));
     setPaid((m) => { const n = new Map(m); was ? n.delete(it.id) : n.set(it.id, null); return n; }); // optimistic
 
     let error;
     if (was) {
-      const txId = paid.get(it.id);
       if (txId) ({ error } = await supabase.from('transactions').delete().eq('id', txId));
       if (!error) ({ error } = await P().delete().eq('fixed_id', it.id).eq('period', period));
+    } else if (!register) {
+      ({ error } = await P().insert({ fixed_id: it.id, period, transaction_id: null }));
     } else {
       const tx = await supabase.from('transactions').insert({
         type: 'out', amount: it.amount, date: payDate(it, period, startDay),
@@ -187,8 +198,9 @@ export default function Fixed() {
     }
     setPending((s) => { const n = new Set(s); n.delete(it.id); return n; });
     if (error) { toast(error.message, false); load(); return; }
-    toast(was ? `'${it.name}' 체크 해제 · 가계부 내역 삭제` : `'${it.name}' ${won(it.amount)}원 가계부에 등록`);
-    touch(); // 가계부·자산 잔액 갱신
+    if (was) toast(txId ? `'${it.name}' 체크 해제 · 가계부 내역 삭제` : `'${it.name}' 체크 해제`);
+    else toast(register ? `'${it.name}' ${won(it.amount)}원 가계부에 등록` : `'${it.name}' 결제 체크 (가계부 미등록)`);
+    if (was ? txId : register) touch(); // 가계부·자산 잔액 갱신
   };
 
   const view = useMemo(() => {
@@ -230,7 +242,7 @@ export default function Fixed() {
         </div>
 
         <p className="mono" style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--fg-3)' }}>
-          <span className="c-green">#</span> 체크하면 가계부에 지출로 등록 · 해제하면 삭제돼요
+          <span className="c-green">#</span> 체크할 때 가계부에 지출로 등록할지 선택 · 해제하면 등록한 내역도 삭제돼요
         </p>
       </section>
 
@@ -239,7 +251,7 @@ export default function Fixed() {
           {view === null && <li className="card empty">loading…</li>}
           {view && view.rows.length === 0 && <Empty as="li" cmd="fixed ls">등록된 고정지출이 없어요. 월세 · 구독 · 보험 등을 추가해 보세요.</Empty>}
           {view?.rows.map((it) => (
-            <FixedCard key={it.id} it={it} busy={pending.has(it.id)} onToggle={() => toggle(it)} onEdit={() => setEdit(it)}
+            <FixedCard key={it.id} it={it} busy={pending.has(it.id)} onToggle={() => onCheck(it)} onEdit={() => setEdit(it)}
               asset={assetMap[it.asset_id]?.name} cat={catMap[it.category_id]?.name} />
           ))}
         </ul>
@@ -251,7 +263,7 @@ export default function Fixed() {
         {view?.rows.map((it) => (
           <li key={it.id} style={{ display: 'flex', alignItems: 'center' }}>
             <div className="fx-row" style={{ flex: 1, minWidth: 0, paddingRight: 4 }}>
-              <input type="checkbox" aria-label={`${it.name} 결제 체크`} checked={it.isPaid} disabled={pending.has(it.id)} onChange={() => toggle(it)} />
+              <input type="checkbox" aria-label={`${it.name} 결제 체크`} checked={it.isPaid} disabled={pending.has(it.id)} onChange={() => onCheck(it)} />
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                   <span style={{ fontSize: 15, fontWeight: 600, color: it.isPaid ? 'var(--fg-2)' : 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.name}</span>
@@ -284,8 +296,44 @@ export default function Fixed() {
         <button className="dashed" onClick={() => setEdit({})}>+ 고정지출 추가</button>
       </div>
 
+      {ask && (
+        <RegisterAsk
+          it={ask}
+          onAnswer={(register) => { const it = ask; setAsk(null); toggle(it, register); }}
+          onCancel={() => setAsk(null)}
+        />
+      )}
+
       {edit && <FixedSheet item={edit} all={items ?? []} period={period} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
     </main>
+  );
+}
+
+/** 체크 시 확인창: 예 → 가계부 지출 등록 + 체크, 아니요 → 체크만 (바깥 클릭·Esc 는 취소) */
+function RegisterAsk({ it, onAnswer, onCancel }) {
+  const yesRef = useRef(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  useEffect(() => {
+    yesRef.current?.focus();
+    const k = (e) => e.key === 'Escape' && cancelRef.current();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div className="backdrop center" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
+      <div className="dialog" role="alertdialog" aria-modal="true" aria-labelledby="reg-ask-title" aria-describedby="reg-ask-desc">
+        <p id="reg-ask-title" className="dialog-title">지출로 등록 하겠습니까?</p>
+        <p id="reg-ask-desc" className="dialog-desc">
+          {it.name} · <span className="mono">{won(it.amount)}원</span><br />
+          아니요를 눌러도 결제 체크는 돼요
+        </p>
+        <div className="dialog-btns">
+          <button type="button" className="btn-outline" onClick={() => onAnswer(false)}>아니요</button>
+          <button type="button" className="btn-primary" ref={yesRef} onClick={() => onAnswer(true)}>예</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
