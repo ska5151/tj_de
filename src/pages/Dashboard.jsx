@@ -18,7 +18,7 @@ const sum = (list) => list.reduce((s, t) => s + Number(t.amount), 0);
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
 export default function Dashboard() {
-  const { period, startDay, categories, catMap, assets, assetMap } = useData();
+  const { period, pcfg, categories, catMap, assets, assetMap } = useData();
   const [mode, setMode] = useState('cat');
   const [open, setOpen] = useState(null); // 펼친 항목 `${mode}:${key}`
   // 고정지출 제외 여부 (기기에 기억, 기본 = 제외)
@@ -26,18 +26,18 @@ export default function Dashboard() {
   useEffect(() => { localStorage.setItem(EX_KEY, exFixed ? '1' : '0'); }, [exFixed]);
 
   const first = shiftPeriod(period, -5);
-  const { rows: allRows, error } = useTransactions(periodRange(first, startDay).start, periodRange(period, startDay).end);
+  const { rows: allRows, error } = useTransactions(periodRange(first, pcfg).start, periodRange(period, pcfg).end);
   const isFixed = useIsFixed();
 
   const v = useMemo(() => {
     if (!allRows || !isFixed) return null;
     const rows = exFixed ? allRows.filter((t) => !isFixed(t)) : allRows;
-    const fixedCur = allRows.filter((t) => isFixed(t) && periodOf(t.date, startDay) === period);
+    const fixedCur = allRows.filter((t) => isFixed(t) && periodOf(t.date, pcfg) === period);
     const fixedInfo = { n: fixedCur.length, amt: sum(fixedCur) };
 
     // 무지출일 — 고정지출을 뺀 지출이 한 건도 없는 날 (토글과 무관하게 항상 고정지출 제외)
     // 진행 중인 달은 오늘까지, 지난 달은 기간 전체, 다가올 달은 0일
-    const range = periodRange(period, startDay);
+    const range = periodRange(period, pcfg);
     const until = today() < range.end ? today() : range.end;
     const elapsed = until < range.start ? 0 : daysBetween(parseYmd(range.start), parseYmd(until)) + 1;
     const spentDays = new Set(
@@ -68,7 +68,7 @@ export default function Dashboard() {
     const outBy = Object.fromEntries(keys.map((k) => [k, 0]));
     const cur = [];
     rows.forEach((t) => {
-      const k = periodOf(t.date, startDay);
+      const k = periodOf(t.date, pcfg);
       if (t.type === 'out' && k in outBy) outBy[k] += Number(t.amount);
       if (k === period) cur.push(t);
     });
@@ -79,7 +79,7 @@ export default function Dashboard() {
 
     // 전월 대비 — 진행 중인 달은 지난달의 같은 기간(오늘까지 지난 일수만큼)과 비교해야 공정
     // 예) 이번 달 10일째 → 지난달 1~10일째 지출과 비교. 지난 달을 볼 땐 지난달 전체와 비교
-    const prevRange = periodRange(keys[4], startDay);
+    const prevRange = periodRange(keys[4], pcfg);
     let cutoff = prevRange.end;
     if (noSpend.ongoing && noSpend.elapsed > 0) {
       const c = parseYmd(prevRange.start);
@@ -87,7 +87,7 @@ export default function Dashboard() {
       if (ymd(c) < cutoff) cutoff = ymd(c);
     }
     const sameTerm = noSpend.ongoing && cutoff < prevRange.end;
-    const prevOut = rows.filter((t) => t.type === 'out' && periodOf(t.date, startDay) === keys[4] && t.date <= cutoff);
+    const prevOut = rows.filter((t) => t.type === 'out' && periodOf(t.date, pcfg) === keys[4] && t.date <= cutoff);
     const prevCmp = sum(prevOut);
     const prevByCat = {};
     prevOut.forEach((t) => {
@@ -167,13 +167,13 @@ export default function Dashboard() {
     const income = kinds[0].amt;
 
     const trend = keys.map((k) => {
-      const label = periodLabel(k, startDay);
+      const label = periodLabel(k, pcfg);
       return { k, label, m: Number(label.slice(5)), v: outBy[k], cur: k === period };
     });
     const tmax = Math.max(1, ...trend.map((t) => t.v));
 
-    return { spend, prev, cmp, budgetTotal, catRows, assetRows, tagRows, kinds, net: income - spend, trend, tmax, fixedInfo, noSpend, allowance, left, cal, isFixed, label: periodLabel(period, startDay) };
-  }, [allRows, isFixed, exFixed, first, period, startDay, categories, catMap, assets, assetMap]);
+    return { spend, prev, cmp, budgetTotal, catRows, assetRows, tagRows, kinds, net: income - spend, trend, tmax, fixedInfo, noSpend, allowance, left, cal, isFixed, label: periodLabel(period, pcfg) };
+  }, [allRows, isFixed, exFixed, first, period, pcfg, categories, catMap, assets, assetMap]);
 
   if (error) return <p className="err" style={{ padding: 16 }}>[fail] {error}</p>;
 

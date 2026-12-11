@@ -13,6 +13,8 @@ create table if not exists public.profiles (
   period_start_day int not null default 1 check (period_start_day between 1 and 28),
   created_at timestamptz not null default now()
 );
+-- 특정 월만 다른 시작일: { "YYYY-MM"(기간 시작 월): 시작일 }
+alter table public.profiles add column if not exists period_overrides jsonb not null default '{}'::jsonb;
 
 -- ---------- categories ----------
 create table if not exists public.categories (

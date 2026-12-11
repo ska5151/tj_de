@@ -63,19 +63,35 @@ export const parseYmd = (s) => {
 
 /* ---------- 월 기준일 기반 기간 ---------- */
 // key: "YYYY-MM". startDay=1 → 그 달 1일~말일, startDay=d → 전월 d일 ~ 당월 (d-1)일
+// 기간 설정(cfg)은 숫자(매월 기준일) 또는 { day, overrides } — overrides: { 'YYYY-MM'(표시 월 = 시작일이 속한 달): 시작일 }
+// 특정 월만 시작일을 바꾸면 그 달의 시작과 직전 달의 끝이 함께 움직여 기간이 빈틈없이 이어진다.
+// key 는 기본 기준일로만 정해져 저장 데이터(fixed_payments.period 등)와의 연결은 그대로 유지된다.
 const lastDay = (y, m0) => new Date(y, m0 + 1, 0).getDate();
 const clampDate = (y, m0, d) => new Date(y, m0, Math.min(d, lastDay(y, m0)));
 
-export function periodRange(key, startDay = 1) {
-  const [y, m] = key.split('-').map(Number);
-  const m0 = m - 1;
-  if (startDay <= 1) {
-    return { start: ymd(new Date(y, m0, 1)), end: ymd(new Date(y, m0 + 1, 0)) };
-  }
-  const s = clampDate(y, m0 - 1, startDay);
-  const e = clampDate(y, m0, startDay);
+const cfgOf = (c) =>
+  c && typeof c === 'object' ? { day: c.day || 1, ov: c.overrides || {} } : { day: c || 1, ov: {} };
+
+/** profile → 기간 설정 */
+export const periodCfg = (profile) => ({
+  day: profile?.period_start_day ?? 1,
+  overrides: profile?.period_overrides ?? {},
+});
+
+/** 표시 월(label) 기간의 시작 날짜 (특정 월 설정 우선) */
+function labelStart(label, cfg) {
+  const [y, m] = label.split('-').map(Number);
+  return clampDate(y, m - 1, cfg.ov[label] ?? cfg.day);
+}
+const keyToLabel = (key, day) => (day <= 1 ? key : shiftPeriod(key, -1));
+const labelToKey = (label, day) => (day <= 1 ? label : shiftPeriod(label, 1));
+
+export function periodRange(key, c = 1) {
+  const cfg = cfgOf(c);
+  const label = keyToLabel(key, cfg.day);
+  const e = labelStart(shiftPeriod(label, 1), cfg);
   e.setDate(e.getDate() - 1);
-  return { start: ymd(s), end: ymd(e) };
+  return { start: ymd(labelStart(label, cfg)), end: ymd(e) };
 }
 
 export function shiftPeriod(key, delta) {
@@ -84,13 +100,11 @@ export function shiftPeriod(key, delta) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 }
 
-export function periodOf(dateStr, startDay = 1) {
-  const d = parseYmd(dateStr);
-  let key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
-  if (startDay > 1 && d.getDate() >= Math.min(startDay, lastDay(d.getFullYear(), d.getMonth()))) {
-    key = shiftPeriod(key, 1);
-  }
-  return key;
+export function periodOf(dateStr, c = 1) {
+  const cfg = cfgOf(c);
+  let label = dateStr.slice(0, 7);
+  if (dateStr < ymd(labelStart(label, cfg))) label = shiftPeriod(label, -1);
+  return labelToKey(label, cfg.day);
 }
 
 /**
@@ -98,16 +112,23 @@ export function periodOf(dateStr, startDay = 1) {
  * 예) 기준일 25일, key "2026-11"(10/25 ~ 11/24) → "2026-10"
  * key 자체는 저장 데이터(fixed_payments.period 등)와 맞물려 있어 그대로 두고 표시만 바꾼다
  */
-export const periodLabel = (key, startDay = 1) => periodRange(key, startDay).start.slice(0, 7);
+export const periodLabel = (key, c = 1) => keyToLabel(key, cfgOf(c).day);
 
-export const currentPeriod = (startDay = 1) => periodOf(today(), startDay);
+/** 표시 월 → key */
+export const periodKeyOfLabel = (label, c = 1) => labelToKey(label, cfgOf(c).day);
 
-/** 기간 안에서 고정지출 결제일(매월 day일)이 해당하는 날짜 */
-export function dueDateInPeriod(key, startDay, day) {
-  const [y, m] = key.split('-').map(Number);
-  const m0 = m - 1;
-  if (startDay <= 1 || day < startDay) return clampDate(y, m0, day);
-  return clampDate(y, m0 - 1, day);
+export const currentPeriod = (c = 1) => periodOf(today(), c);
+
+/** 기간 안에서 고정지출 결제일(매월 day일)이 해당하는 날짜 — 특정 월 설정으로 기간이 짧아 없으면 가까운 경계일 */
+export function dueDateInPeriod(key, c, day) {
+  const cfg = cfgOf(c);
+  const label = keyToLabel(key, cfg.day);
+  const r = periodRange(key, c);
+  const [y, m] = label.split('-').map(Number);
+  const a = clampDate(y, m - 1, day);
+  const b = clampDate(y, m, day);
+  for (const d of [a, b]) if (ymd(d) >= r.start && ymd(d) <= r.end) return d;
+  return ymd(a) > r.end ? parseYmd(r.end) : ymd(b) < r.start ? parseYmd(r.start) : parseYmd(r.end);
 }
 
 export const daysBetween = (a, b) => Math.round((b - a) / 86400000);

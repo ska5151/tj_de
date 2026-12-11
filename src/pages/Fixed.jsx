@@ -129,15 +129,15 @@ async function deleteFromMonth(item, period, siblings) {
 }
 
 /** 가계부에 등록할 날짜: 결제일이 있으면 그 달의 결제일, 유동이면 오늘(기간 밖이면 기간 안으로 맞춤) */
-function payDate(it, period, startDay) {
-  if (it.day != null) return ymd(dueDateInPeriod(period, startDay, it.day));
-  const r = periodRange(period, startDay);
+function payDate(it, period, pcfg) {
+  if (it.day != null) return ymd(dueDateInPeriod(period, pcfg, it.day));
+  const r = periodRange(period, pcfg);
   const t = today();
   return t < r.start ? r.start : t > r.end ? r.end : t;
 }
 
 export default function Fixed() {
-  const { period, startDay, catMap, assets, assetMap, rev, touch } = useData();
+  const { period, pcfg, catMap, assets, assetMap, rev, touch } = useData();
   const toast = useToast();
   const [items, setItems] = useState(null);
   const [paid, setPaid] = useState(new Map()); // fixed_id → 가계부 transaction_id (없으면 null)
@@ -186,7 +186,7 @@ export default function Fixed() {
       ({ error } = await P().insert({ fixed_id: it.id, period, transaction_id: null }));
     } else {
       const tx = await supabase.from('transactions').insert({
-        type: 'out', amount: it.amount, date: payDate(it, period, startDay),
+        type: 'out', amount: it.amount, date: payDate(it, period, pcfg),
         category_id: it.category_id ?? null, asset_id: it.asset_id ?? null,
         memo: it.name,
       }).select('id').single();
@@ -233,14 +233,14 @@ export default function Fixed() {
       if (isPaid) { paidSum += Number(it.amount); done++; }
       if (isPaid) return { ...it, isPaid, status: '✓ 결제완료' };
       if (it.day == null) return { ...it, isPaid, status: '결제 대기' }; // 유동: D-day 없음
-      const left = daysBetween(now, dueDateInPeriod(period, startDay, it.day));
+      const left = daysBetween(now, dueDateInPeriod(period, pcfg, it.day));
       return {
         ...it, isPaid,
         status: left > 0 ? `결제 예정 D-${left}` : left === 0 ? '결제 예정 D-DAY' : '미결제',
       };
     });
     return { rows, paidSum, allSum, done, pct: allSum ? Math.round((paidSum / allSum) * 100) : 0 };
-  }, [items, paid, period, startDay, fa, assetKey]);
+  }, [items, paid, period, pcfg, fa, assetKey]);
 
   return (
     <main className="page">
@@ -397,8 +397,8 @@ function FixedCard({ it, busy, onToggle, onEdit, asset, cat }) {
 }
 
 function FixedSheet({ item, all, period, onClose, onSaved }) {
-  const { categories, assets, startDay } = useData();
-  const label = periodLabel(period, startDay); // 화면 표시용 월
+  const { categories, assets, pcfg } = useData();
+  const label = periodLabel(period, pcfg); // 화면 표시용 월
   const toast = useToast();
   const isNew = !item.id;
   const outCats = categories.filter((c) => c.type === 'out');

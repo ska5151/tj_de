@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { currentPeriod } from './format';
+import { currentPeriod, periodCfg } from './format';
 
 /* ---------------- toast ---------------- */
 const ToastCtx = createContext(() => {});
@@ -85,7 +85,7 @@ export function DataProvider({ children }) {
     setCategories(c.data);
     setAssets(a.data);
     setBalances(Object.fromEntries(b.data.map((r) => [r.id, Number(r.balance)])));
-    setPeriod((cur) => cur ?? currentPeriod(prof.period_start_day));
+    setPeriod((cur) => cur ?? currentPeriod(periodCfg(prof)));
     setError(null);
   }, [user]);
 
@@ -109,15 +109,18 @@ export function DataProvider({ children }) {
     refreshBalances();
   }, [refreshBalances]);
 
+  // 기간 설정 — 프로필이 바뀔 때만 새 객체 (하위 useMemo 의존성 안정)
+  const pcfg = useMemo(() => periodCfg(profile), [profile]);
+
   const value = useMemo(() => {
     const catMap = Object.fromEntries(categories.map((c) => [c.id, c]));
     const assetMap = Object.fromEntries(assets.map((a) => [a.id, a]));
     return {
       profile, setProfile, categories, setCategories, assets, setAssets, balances,
       catMap, assetMap, period, setPeriod, rev, touch, reload: loadMeta, error,
-      startDay: profile?.period_start_day ?? 1,
+      pcfg,
     };
-  }, [profile, categories, assets, balances, period, rev, touch, loadMeta, error]);
+  }, [profile, pcfg, categories, assets, balances, period, rev, touch, loadMeta, error]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

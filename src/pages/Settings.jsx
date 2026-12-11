@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { currentPeriod, formatAmountInput, parseAmount, periodLabel, periodRange, won } from '../lib/format';
+import { currentPeriod, formatAmountInput, parseAmount, periodCfg, periodKeyOfLabel, periodLabel, periodRange, shiftPeriod, won } from '../lib/format';
 import { useData, useToast } from '../lib/store';
 import { Empty, GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
@@ -325,20 +325,62 @@ function AssetSheet({ item, onClose }) {
 }
 
 /* ---------------- 월 기준일 ---------------- */
+const termBox = { background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 6, padding: '10px 12px', fontSize: 13, lineHeight: 1.8, color: 'var(--fg-2)' };
+const monthDays = (label) => { const [y, m] = label.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+
 function Period() {
-  const { profile, setProfile, setPeriod } = useData();
+  const { profile, setProfile, setPeriod, pcfg } = useData();
   const toast = useToast();
   const d = profile.period_start_day;
-  const key = currentPeriod(d);
-  const r = periodRange(key, d);
+  const overrides = pcfg.overrides;
+  const key = currentPeriod(pcfg);
+  const r = periodRange(key, pcfg);
 
   const pick = async (e) => {
     const day = parseInt(e.target.value, 10);
     const { error } = await supabase.from('profiles').update({ period_start_day: day }).eq('id', profile.id);
     if (error) { toast(error.message, false); return; }
-    setProfile({ ...profile, period_start_day: day });
-    setPeriod(currentPeriod(day));
+    const next = { ...profile, period_start_day: day };
+    setProfile(next);
+    setPeriod(currentPeriod(periodCfg(next)));
     toast(`월 기준일 매월 ${day}일`);
+  };
+
+  /* 특정 월만 다른 시작일 — 표시 월(기간이 시작하는 달) 기준 */
+  const nowLabel = periodLabel(key, pcfg);
+  const months = Array.from({ length: 16 }, (_, i) => shiftPeriod(nowLabel, i - 3));
+  const [ovMonth, setOvMonth] = useState(nowLabel);
+  const [ovDay, setOvDay] = useState(String(overrides[nowLabel] ?? d));
+  const ovMax = monthDays(ovMonth);
+  const list = Object.keys(overrides).sort();
+
+  const saveOverrides = async (next, msg) => {
+    const { error } = await supabase.from('profiles').update({ period_overrides: next }).eq('id', profile.id);
+    if (error) { toast(error.message, false); return; }
+    setProfile({ ...profile, period_overrides: next });
+    toast(msg);
+  };
+  const chooseMonth = (m) => {
+    setOvMonth(m);
+    setOvDay(String(Math.min(overrides[m] ?? d, monthDays(m))));
+  };
+  const addOverride = (e) => {
+    e.preventDefault();
+    const day = Math.min(parseInt(ovDay, 10), ovMax);
+    const next = { ...overrides };
+    if (day === d) {
+      if (!(ovMonth in overrides)) { toast(`기본 기준일(${d}일)과 같아요`, false); return; }
+      delete next[ovMonth];
+      saveOverrides(next, `${ovMonth} 기본 기준일로 되돌림`);
+      return;
+    }
+    next[ovMonth] = day;
+    saveOverrides(next, `${ovMonth} 기간 ${day}일부터`);
+  };
+  const removeOverride = (m) => {
+    const next = { ...overrides };
+    delete next[m];
+    saveOverrides(next, `${m} 기본 기준일로 되돌림`);
   };
 
   return (
@@ -353,12 +395,44 @@ function Period() {
           </select>
           <span style={{ fontSize: 15, whiteSpace: 'nowrap' }}>부터 한 달</span>
         </label>
-        <div className="mono" style={{ background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 6, padding: '10px 12px', fontSize: 13, lineHeight: 1.8, color: 'var(--fg-2)' }}>
-          <div><span className="c-green">$</span> period --month {periodLabel(key, d)}</div>
+        <div className="mono" style={termBox}>
+          <div><span className="c-green">$</span> period --month {nowLabel}</div>
           <div className="c-fg">{r.start} ~ {r.end}</div>
         </div>
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
           월급날에 맞추면 한 달 예산을 더 정확하게 볼 수 있어요. 가계부·고정관리·대시보드 모두 이 기준으로 묶입니다.
+        </p>
+      </div>
+
+      <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>특정 월만 다르게</div>
+        <form onSubmit={addOverride} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <select className="inp mono" aria-label="적용할 월" style={{ flex: '1 1 120px', minWidth: 0 }} value={ovMonth} onChange={(e) => chooseMonth(e.target.value)}>
+            {months.map((m) => <option key={m} value={m}>{m}{m in overrides ? ' *' : ''}</option>)}
+          </select>
+          <select className="inp mono" aria-label="시작일" style={{ flex: '1 1 90px', minWidth: 0 }} value={Math.min(parseInt(ovDay, 10), ovMax)} onChange={(e) => setOvDay(e.target.value)}>
+            {Array.from({ length: ovMax }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}일부터</option>)}
+          </select>
+          <button className="ghost green">{ovMonth in overrides ? '수정' : '적용'}</button>
+        </form>
+        {list.length > 0 && (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {list.map((m) => {
+              const rr = periodRange(periodKeyOfLabel(m, pcfg), pcfg);
+              return (
+                <li key={m} className="mono" style={{ ...termBox, display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 4px 12px' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div><span className="c-green">$</span> period --month {m} --from {overrides[m]}</div>
+                    <div className="c-fg">{rr.start} ~ {rr.end}</div>
+                  </div>
+                  <button type="button" className="xbtn" aria-label={`${m} 특정 월 설정 삭제`} onClick={() => removeOverride(m)}><XIcon /></button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
+          월급이 당겨지거나 밀린 달만 시작일을 바꿀 수 있어요. 그 달의 시작이 바뀌면 바로 전 달은 그 전날까지로 맞춰집니다. 나머지 달은 매월 기준일을 그대로 따라요.
         </p>
       </div>
     </section>

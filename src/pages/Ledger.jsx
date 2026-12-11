@@ -8,9 +8,9 @@ import TxSheet from '../components/TxSheet';
 import { Empty, MonthNav, PencilIcon, SearchIcon, useIsDesktop, XIcon } from '../components/ui';
 
 function useLedger() {
-  const { period, startDay, catMap, assetMap, touch } = useData();
+  const { period, pcfg, catMap, assetMap, touch } = useData();
   const toast = useToast();
-  const r = periodRange(period, startDay);
+  const r = periodRange(period, pcfg);
   const { rows, error } = useTransactions(r.start, r.end);
 
   // 고정지출 내역 (고정관리 결제 체크로 등록 + 가계부에서 고정지출로 체크)
@@ -50,7 +50,7 @@ function useLedger() {
   };
 
   return {
-    period: periodLabel(period, startDay), r, rows, error: error || all.error, sums, assetText, catName, remove, isFixed,
+    period: periodLabel(period, pcfg), r, rows, error: error || all.error, sums, assetText, catName, remove, isFixed,
     q, setQ, scope, setScope, match, base,
   };
 }

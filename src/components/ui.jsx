@@ -51,14 +51,14 @@ export function Empty({ cmd, children, as: Tag = 'div', card = true }) {
 }
 
 export function MonthNav() {
-  const { period, setPeriod, startDay } = useData();
-  const r = periodRange(period, startDay);
-  const now = currentPeriod(startDay);
+  const { period, setPeriod, pcfg } = useData();
+  const r = periodRange(period, pcfg);
+  const now = currentPeriod(pcfg);
   return (
     <div className="month-nav">
       <button className="iconbtn" aria-label="이전 달" onClick={() => setPeriod(shiftPeriod(period, -1))}><ChevronLeft /></button>
       <div className="mid">
-        <div className="ym">{periodLabel(period, startDay)}</div>
+        <div className="ym">{periodLabel(period, pcfg)}</div>
         <div className="rng">{r.start} ~ {r.end}</div>
       </div>
       <button className="iconbtn" aria-label="다음 달" onClick={() => setPeriod(shiftPeriod(period, 1))}><ChevronRight /></button>

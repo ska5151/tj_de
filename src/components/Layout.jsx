@@ -15,7 +15,7 @@ const TABS = [
 ];
 
 export default function Layout() {
-  const { profile, period, startDay, error, reload } = useData();
+  const { profile, period, pcfg, error, reload } = useData();
   const loc = useLocation();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
@@ -62,7 +62,7 @@ export default function Layout() {
   if (!profile || !period) return <Loading />;
 
   const active = TABS.find((t) => (t.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(t.to))) ?? TABS[0];
-  const pathText = active.path === null ? '~/config.yml' : `~/${periodLabel(period, startDay)}${active.path}`;
+  const pathText = active.path === null ? '~/config.yml' : `~/${periodLabel(period, pcfg)}${active.path}`;
   const initial = (profile.name || '?').slice(0, 1);
 
   return (
