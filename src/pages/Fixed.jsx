@@ -137,13 +137,14 @@ function payDate(it, period, startDay) {
 }
 
 export default function Fixed() {
-  const { period, startDay, catMap, assetMap, rev, touch } = useData();
+  const { period, startDay, catMap, assets, assetMap, rev, touch } = useData();
   const toast = useToast();
   const [items, setItems] = useState(null);
   const [paid, setPaid] = useState(new Map()); // fixed_id → 가계부 transaction_id (없으면 null)
   const [pending, setPending] = useState(new Set()); // 처리 중인 항목 (연타 방지)
   const [edit, setEdit] = useState(null); // null | {} | item
   const [ask, setAsk] = useState(null); // 체크 시 '지출로 등록할까요?' 물어보는 항목
+  const [fAsset, setFAsset] = useState('all'); // 자산 필터: 'all' | asset id | 'none'(자산 없음)
   const desk = useIsDesktop();
 
   const load = useCallback(async () => {
@@ -203,11 +204,30 @@ export default function Fixed() {
     if (was ? txId : register) touch(); // 가계부·자산 잔액 갱신
   };
 
+  /** 항목의 자산 필터 키 (자산이 없거나 삭제된 자산이면 'none') */
+  const assetKey = useCallback((it) => (assetMap[it.asset_id] ? it.asset_id : 'none'), [assetMap]);
+
+  /** 이 달 고정지출에 쓰인 자산만 필터 목록으로 (설정의 자산 순서대로, 자산 없음은 맨 뒤) */
+  const filters = useMemo(() => {
+    if (!items) return [];
+    const cnt = new Map();
+    items.filter((it) => activeIn(it, period)).forEach((it) => {
+      const k = assetKey(it);
+      cnt.set(k, (cnt.get(k) || 0) + 1);
+    });
+    return [
+      ...assets.filter((a) => cnt.has(a.id)).map((a) => ({ id: a.id, name: a.name, n: cnt.get(a.id) })),
+      ...(cnt.has('none') ? [{ id: 'none', name: '자산 없음', n: cnt.get('none') }] : []),
+    ];
+  }, [items, period, assets, assetKey]);
+  // 다른 달로 이동해서 선택한 자산이 없으면 전체로 보여줌
+  const fa = filters.some((f) => f.id === fAsset) ? fAsset : 'all';
+
   const view = useMemo(() => {
     if (!items) return null;
     const now = parseYmd(today());
     let paidSum = 0, allSum = 0, done = 0;
-    const rows = items.filter((it) => activeIn(it, period)).map((it) => {
+    const rows = items.filter((it) => activeIn(it, period) && (fa === 'all' || assetKey(it) === fa)).map((it) => {
       const isPaid = paid.has(it.id);
       allSum += Number(it.amount);
       if (isPaid) { paidSum += Number(it.amount); done++; }
@@ -220,16 +240,26 @@ export default function Fixed() {
       };
     });
     return { rows, paidSum, allSum, done, pct: allSum ? Math.round((paidSum / allSum) * 100) : 0 };
-  }, [items, paid, period, startDay]);
+  }, [items, paid, period, startDay, fa, assetKey]);
 
   return (
     <main className="page">
       <section style={{ padding: '16px 16px 0', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <MonthNav />
 
+        {filters.length > 1 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="lbl" style={{ flex: 'none' }}>자산</span>
+            <select className="inp" style={{ height: 40 }} value={fa} onChange={(e) => setFAsset(e.target.value)}>
+              <option value="all">전체 ({filters.reduce((n, f) => n + f.n, 0)}건)</option>
+              {filters.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.n}건)</option>)}
+            </select>
+          </label>
+        )}
+
         <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>결제 완료</span>
+            <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>결제 완료{fa !== 'all' && <span className="c-green"> · {filters.find((f) => f.id === fa)?.name}</span>}</span>
             <span className="mono" style={{ fontSize: 14, color: 'var(--fg-2)' }}>{view?.done ?? 0} / {view?.rows.length ?? 0}건</span>
           </div>
           <div className="mono" style={{ fontSize: 24, fontWeight: 700 }}>
@@ -237,7 +267,7 @@ export default function Fixed() {
           </div>
           <div className="bar" aria-hidden="true"><div style={{ width: (view?.pct ?? 0) + '%' }} /></div>
           <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>
-            남은 고정지출 <span className="mono c-fixed" style={{ fontWeight: 700 }}>{won((view?.allSum ?? 0) - (view?.paidSum ?? 0))}원</span>
+            {fa === 'all' ? '남은 고정지출' : '이 자산의 남은 고정지출'} <span className="mono c-fixed" style={{ fontWeight: 700 }}>{won((view?.allSum ?? 0) - (view?.paidSum ?? 0))}원</span>
           </div>
         </div>
 
