@@ -24,6 +24,7 @@ function useLedger() {
       const k = t.type === 'out' && fixedFn?.(t) ? 'fixed' : t.type;
       s[k] += Number(t.amount);
     });
+    s.net = s.in - s.out - s.fixed; // 자산: 수입 - 지출 - 고정지출 (이체는 자산 간 이동이라 제외)
     return s;
   }, [rows, fixedFn]);
 
@@ -67,6 +68,10 @@ function FixedTag() {
 
 /** 터미널 명령 표시: ledger ls --month 2026-11 | grep "치킨" */
 const lsCmd = (L) => `ledger ls ${L.scope === 'all' ? '--all' : '--month ' + L.period}${L.q.trim() ? ` | grep "${L.q.trim()}"` : ''}`;
+
+/** 자산(수입 - 지출 - 고정지출) 표시: 남으면 +초록, 모자라면 -빨강 */
+const netText = (n) => (n > 0 ? '+' : n < 0 ? '-' : '') + won(Math.abs(n));
+const netTone = (n) => (n > 0 ? 'c-in' : n < 0 ? 'c-fail' : '');
 
 /** 검색 결과 합계 (지출 · 수입 · 이체 중 있는 것만) */
 function FoundSum({ list }) {
@@ -138,6 +143,7 @@ function LedgerMobile({ L }) {
           <div className="sum-card"><div className="k">수입</div><div className="v c-in">+{won(sums.in)}<span className="u">원</span></div></div>
           <div className="sum-card"><div className="k">지출</div><div className="v c-out">-{won(sums.out)}<span className="u">원</span></div></div>
           <div className="sum-card"><div className="k">고정지출</div><div className="v c-fixed">-{won(sums.fixed)}<span className="u">원</span></div></div>
+          <div className="sum-card"><div className="k">자산</div><div className={'v ' + netTone(sums.net)}>{netText(sums.net)}<span className="u">원</span></div></div>
         </div>
       </section>
 
@@ -258,6 +264,7 @@ function LedgerDesktop({ L }) {
             <div className="sum-card"><div className="k">수입</div><div className="v c-in">+{won(sums.in)}원</div></div>
             <div className="sum-card"><div className="k">지출</div><div className="v c-out">-{won(sums.out)}원</div></div>
             <div className="sum-card"><div className="k">고정지출</div><div className="v c-fixed">-{won(sums.fixed)}원</div></div>
+            <div className="sum-card"><div className="k">자산</div><div className={'v ' + netTone(sums.net)}>{netText(sums.net)}원</div></div>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
