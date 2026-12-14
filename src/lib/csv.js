@@ -42,8 +42,8 @@ export const TEMPLATE_ROWS = [
 export const templateCsv = () =>
   '﻿' + [CSV_HEADERS, ...TEMPLATE_ROWS].map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
 
-export function downloadText(text, filename) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+export function downloadText(text, filename, type = 'text/csv;charset=utf-8') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;

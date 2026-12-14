@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { currentPeriod, formatAmountInput, parseAmount, periodCfg, periodKeyOfLabel, periodLabel, periodRange, shiftPeriod, today, TYPE_LABEL, won } from '../lib/format';
 import { buildImport, downloadText, dupKey, parseCsv, readFileText, templateCsv, toCsv } from '../lib/csv';
+import { applyRestore, buildBackup, loadCurrent, parseBackup, planRestore } from '../lib/backup';
 import { useData, useToast } from '../lib/store';
 import { Empty, GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
@@ -457,6 +458,115 @@ async function fetchTx(start, end) {
   }
 }
 
+/** 전체 백업 · 복원 — 설정 · 카테고리 · 자산 · 고정관리 · 내역을 JSON 한 파일로 */
+function Backup() {
+  const { profile, setProfile, setPeriod, touch, reload } = useData();
+  const toast = useToast();
+  const fileRef = useRef();
+  const [busy, setBusy] = useState('');
+  const [plan, setPlan] = useState(null);
+  const [withSettings, setWithSettings] = useState(true);
+
+  const doExport = async () => {
+    setBusy('백업 만드는 중…');
+    try {
+      const b = await buildBackup(profile);
+      downloadText(JSON.stringify(b, null, 1), `tj-debug_백업_${today()}.json`, 'application/json');
+      toast(`백업 완료 · 내역 ${won(b.transactions.length)}건 · 고정지출 ${won(b.fixed_expenses.length)}건`);
+    } catch (e) {
+      toast(e.message, false);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const pickFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBusy('파일 확인 중…');
+    try {
+      const b = parseBackup(await readFileText(file));
+      const p = planRestore(b, await loadCurrent());
+      setPlan({ ...p, name: file.name, exportedAt: b.exported_at });
+    } catch (err) {
+      toast(err.message, false);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const total = plan ? plan.newCats.length + plan.newAssets.length + plan.newFixed.length + plan.newTx.length + plan.newPayments.length : 0;
+  const settingsDiffer = plan && (
+    Number(plan.settings.period_start_day) !== profile.period_start_day ||
+    Object.entries(plan.settings.period_overrides || {}).some(([k, v]) => (profile.period_overrides || {})[k] !== v)
+  );
+
+  const doImport = async () => {
+    setBusy('가져오는 중…');
+    try {
+      const ws = withSettings && settingsDiffer;
+      await applyRestore(plan, { profileId: profile.id, withSettings: ws, curOverrides: profile.period_overrides, onStep: (s) => setBusy(`${s} 추가 중…`) });
+      if (ws) {
+        const next = {
+          ...profile,
+          period_overrides: { ...(profile.period_overrides || {}), ...(plan.settings.period_overrides || {}) },
+          ...(Number(plan.settings.period_start_day) >= 1 && Number(plan.settings.period_start_day) <= 28 ? { period_start_day: Number(plan.settings.period_start_day) } : {}),
+        };
+        setProfile(next);
+        setPeriod(currentPeriod(periodCfg(next)));
+      }
+      toast('백업을 가져왔어요');
+      setPlan(null);
+    } catch (e) {
+      toast(e.message, false);
+    } finally {
+      await reload();
+      touch();
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ fontSize: 15, fontWeight: 700 }}>전체 백업 · 복원</div>
+      <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={pickFile} />
+      {!plan && (
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="ghost green" style={{ flex: 1 }} onClick={doExport} disabled={!!busy}>백업 받기</button>
+          <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => fileRef.current.click()} disabled={!!busy}>백업 가져오기</button>
+        </div>
+      )}
+      {busy && <div className="mono" style={{ fontSize: 13, color: 'var(--fg-2)' }}>{busy}</div>}
+      {plan && (
+        <>
+          <div className="mono" style={termBox}>
+            <div><span className="c-green">$</span> restore {plan.name}</div>
+            {plan.exportedAt && <div>백업 시각: {plan.exportedAt.slice(0, 16).replace('T', ' ')}</div>}
+            <div className="c-fg">추가: 카테고리 {won(plan.newCats.length)} · 자산 {won(plan.newAssets.length)} · 고정지출 {won(plan.newFixed.length)} · 내역 {won(plan.newTx.length)} · 결제 체크 {won(plan.newPayments.length)}</div>
+            <div>이미 있어서 건너뜀: 카테고리 {won(plan.skipped.categories)} · 자산 {won(plan.skipped.assets)} · 고정지출 {won(plan.skipped.fixed)} · 내역 {won(plan.skipped.transactions)}</div>
+          </div>
+          {settingsDiffer && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+              <input type="checkbox" checked={withSettings} onChange={(e) => setWithSettings(e.target.checked)} />
+              월 기준일도 백업대로 (매월 {plan.settings.period_start_day}일{Object.keys(plan.settings.period_overrides || {}).length ? ' · 특정 월 설정 포함' : ''})
+            </label>
+          )}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => setPlan(null)} disabled={!!busy}>취소</button>
+            <button type="button" className="ghost green" style={{ flex: 2 }} onClick={doImport} disabled={!!busy || (total === 0 && !(withSettings && settingsDiffer))}>
+              {total === 0 && !(withSettings && settingsDiffer) ? '새로 추가할 항목이 없어요' : '가져오기'}
+            </button>
+          </div>
+        </>
+      )}
+      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
+        월 기준일 · 카테고리와 예산 · 자산 · 고정관리(결제 체크 포함) · 가계부 내역을 파일 하나로 저장해요. 가져오면 지금 데이터는 그대로 두고, 없는 항목만 더해요. 다른 계정으로 옮길 때도 쓸 수 있어요.
+      </p>
+    </div>
+  );
+}
+
 function DataPort() {
   const { categories, assets, catMap, assetMap, period, pcfg, touch, reload } = useData();
   const toast = useToast();
@@ -575,6 +685,7 @@ function DataPort() {
     <section aria-labelledby="s-data" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <p className="sec">[data]</p>
       <h2 id="s-data" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>데이터 내보내기 · 가져오기</h2>
+      <Backup />
       <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>CSV 내보내기</div>
         <div style={{ display: 'flex', gap: 8 }}>
