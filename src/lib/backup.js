@@ -5,7 +5,20 @@
  *   카테고리: 구분 + 이름 · 자산: 이름 · 고정지출: 이름 · 결제일 · 금액 · 적용 기간 · 메모 · 내역: 날짜 · 구분 · 금액 · 메모
  */
 import { supabase } from './supabase';
-import { dupKey } from './csv';
+
+/** 같은 날짜 · 구분 · 금액 · 메모인 내역을 같은 내역으로 봄 */
+const dupKey = (t) => [t.date, t.type, Number(t.amount), (t.memo ?? '').trim()].join('\u0000');
+
+export function downloadText(text, filename, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export const BACKUP_APP = 'tj-debug';
 export const BACKUP_VERSION = 1;
