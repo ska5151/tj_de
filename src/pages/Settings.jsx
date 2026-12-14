@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { currentPeriod, formatAmountInput, parseAmount, periodCfg, periodKeyOfLabel, periodLabel, periodRange, shiftPeriod, won } from '../lib/format';
+import { currentPeriod, formatAmountInput, parseAmount, periodCfg, periodKeyOfLabel, periodLabel, periodRange, shiftPeriod, today, TYPE_LABEL, won } from '../lib/format';
+import { buildImport, downloadText, dupKey, parseCsv, readFileText, templateCsv, toCsv } from '../lib/csv';
 import { useData, useToast } from '../lib/store';
 import { Empty, GripIcon, Sheet, TypeSeg, useIsDesktop, XIcon } from '../components/ui';
 import { bySort, useDragSort } from '../lib/useDragSort';
@@ -31,6 +32,7 @@ export default function Settings() {
         <div className="split">
           <Categories />
           <Period />
+          <DataPort />
           <Install />
         </div>
       </div>
@@ -433,6 +435,203 @@ function Period() {
         )}
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
           월급이 당겨지거나 밀린 달만 시작일을 바꿀 수 있어요. 그 달의 시작이 바뀌면 바로 전 달은 그 전날까지로 맞춰집니다. 나머지 달은 매월 기준일을 그대로 따라요.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- 데이터 (CSV 내보내기 · 가져오기) ---------------- */
+const PAGE = 1000;
+/** 기간 내 (또는 전체) 내역을 1000행씩 나눠 받기 */
+async function fetchTx(start, end) {
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    let q = supabase.from('transactions').select('*');
+    if (start) q = q.gte('date', start);
+    if (end) q = q.lte('date', end);
+    const { data, error } = await q.order('date').order('created_at').order('id').range(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...data);
+    if (data.length < PAGE) return out;
+  }
+}
+
+function DataPort() {
+  const { categories, assets, catMap, assetMap, period, pcfg, touch, reload } = useData();
+  const toast = useToast();
+  const fileRef = useRef();
+  const [range, setRange] = useState('month');
+  const [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState(null); // 가져오기 미리보기
+  const [skipDup, setSkipDup] = useState(true);
+  const label = periodLabel(period, pcfg);
+
+  const exportCsv = async () => {
+    setBusy(true);
+    try {
+      const r = range === 'month' ? periodRange(period, pcfg) : {};
+      const [rows, fp] = await Promise.all([
+        fetchTx(r.start, r.end),
+        supabase.from('fixed_payments').select('transaction_id').not('transaction_id', 'is', null),
+      ]);
+      if (!rows.length) { toast('내보낼 내역이 없어요', false); return; }
+      const fixedIds = new Set(fp.error ? [] : fp.data.map((x) => x.transaction_id));
+      const csv = toCsv(rows, { catMap, assetMap, isFixed: (t) => t.is_fixed || fixedIds.has(t.id) });
+      downloadText(csv, `tj-debug_${range === 'month' ? label : '전체'}_${today()}.csv`);
+      toast(`${won(rows.length)}건을 CSV로 내보냈어요`);
+    } catch (e) {
+      toast(e.message, false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pickFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // 같은 파일을 다시 골라도 동작하게
+    if (!file) return;
+    setBusy(true);
+    try {
+      const res = buildImport(parseCsv(await readFileText(file)), { categories, assets });
+      // 이미 있는 내역과 겹치는 줄 세기 — 같은 키가 기존에 n건 있으면 파일의 앞 n줄만 겹침으로 처리
+      let dups = new Set();
+      if (res.items.length) {
+        const dates = res.items.map((x) => x.date).sort();
+        const have = new Map();
+        (await fetchTx(dates[0], dates[dates.length - 1])).forEach((t) => {
+          const k = dupKey(t);
+          have.set(k, (have.get(k) || 0) + 1);
+        });
+        res.items.forEach((x) => {
+          const k = dupKey(x);
+          if (have.get(k) > 0) { dups.add(x.line); have.set(k, have.get(k) - 1); }
+        });
+      }
+      setPlan({ ...res, dups, name: file.name });
+    } catch (err) {
+      toast(err.message, false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runImport = async () => {
+    const items = plan.items.filter((x) => !(skipDup && plan.dups.has(x.line)));
+    if (!items.length) { toast('등록할 내역이 없어요', false); return; }
+    setBusy(true);
+    let done = 0;
+    try {
+      // 1) 없는 카테고리 · 자산 만들기 (목록 맨 뒤에 추가)
+      const cats = [...categories];
+      for (const c of plan.newCats) {
+        if (!items.some((x) => x.type === c.type && x.category === c.name)) continue;
+        const sort = Math.max(0, ...cats.filter((x) => x.type === c.type).map((x) => x.sort)) + 1;
+        const { data, error } = await supabase.from('categories').insert({ type: c.type, name: c.name, sort }).select().single();
+        if (error) throw error;
+        cats.push(data);
+      }
+      const used = new Set(items.flatMap((x) => [x.asset, x.to]).filter(Boolean));
+      const newAssets = plan.newAssets.filter((n) => used.has(n));
+      const accs = [...assets];
+      if (newAssets.length) {
+        const base = Math.max(0, ...accs.map((a) => a.sort));
+        const { data, error } = await supabase.from('assets')
+          .insert(newAssets.map((name, i) => ({ name, kind: '입출금', sort: base + i + 1 }))).select();
+        if (error) throw error;
+        accs.push(...data);
+      }
+      const catId = (type, name) => (name ? cats.find((c) => c.type === type && c.name === name)?.id ?? null : null);
+      const assetId = (name) => (name ? accs.find((a) => a.name === name)?.id ?? null : null);
+
+      // 2) 내역 등록 (500건씩)
+      const rows = items.map((x) => ({
+        type: x.type, amount: x.amount, date: x.date,
+        category_id: catId(x.type, x.category),
+        asset_id: assetId(x.asset),
+        to_asset_id: x.type === 'move' ? assetId(x.to) : null,
+        memo: x.memo, tags: x.tags, is_fixed: x.is_fixed,
+      }));
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await supabase.from('transactions').insert(rows.slice(i, i + 500));
+        if (error) throw error;
+        done += Math.min(500, rows.length - i);
+      }
+      toast(`${won(done)}건을 가져왔어요`);
+      setPlan(null);
+    } catch (e) {
+      toast(done ? `${won(done)}건까지 등록하고 멈췄어요: ${e.message}` : e.message, false);
+    } finally {
+      await reload();
+      touch();
+      setBusy(false);
+    }
+  };
+
+  const count = plan ? plan.items.length - (skipDup ? plan.dups.size : 0) : 0;
+  const byType = plan ? ['out', 'in', 'move'].map((t) => [t, plan.items.filter((x) => x.type === t && !(skipDup && plan.dups.has(x.line))).length]) : [];
+
+  return (
+    <section aria-labelledby="s-data" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p className="sec">[data]</p>
+      <h2 id="s-data" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>데이터 내보내기 · 가져오기</h2>
+      <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>CSV 내보내기</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <select className="inp mono" aria-label="내보낼 기간" style={{ flex: 1, minWidth: 0 }} value={range} onChange={(e) => setRange(e.target.value)}>
+            <option value="month">{label} (보고 있는 달)</option>
+            <option value="all">전체 기간</option>
+          </select>
+          <button type="button" className="ghost green" onClick={exportCsv} disabled={busy}>내보내기</button>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
+          엑셀에서 바로 열 수 있어요. 백업해 두거나, 엑셀에서 고친 뒤 아래에서 다시 가져올 수 있어요.
+        </p>
+      </div>
+
+      <div className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 15, fontWeight: 700 }}>CSV 가져오기</span>
+          <button type="button" className="ghost" style={{ height: 36, fontSize: 13 }} onClick={() => downloadText(templateCsv(), 'tj-debug_양식.csv')}>양식 받기</button>
+        </div>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={pickFile} />
+        {!plan && (
+          <button type="button" className="ghost green" onClick={() => fileRef.current.click()} disabled={busy}>{busy ? '읽는 중…' : 'CSV 파일 고르기'}</button>
+        )}
+        {plan && (
+          <>
+            <div className="mono" style={termBox}>
+              <div><span className="c-green">$</span> import {plan.name}</div>
+              <div className="c-fg">
+                {won(count)}건 등록 예정
+                {count > 0 && ` (${byType.filter(([, n]) => n).map(([t, n]) => `${TYPE_LABEL[t]} ${won(n)}`).join(' · ')})`}
+              </div>
+              {plan.newCats.length > 0 && <div>새 카테고리: {plan.newCats.map((c) => `${c.name}(${TYPE_LABEL[c.type]})`).join(', ')}</div>}
+              {plan.newAssets.length > 0 && <div>새 자산: {plan.newAssets.join(', ')}</div>}
+              {plan.errors.length > 0 && (
+                <div className="c-fail">
+                  {won(plan.errors.length)}줄은 건너뜀
+                  {plan.errors.slice(0, 5).map((x) => <div key={x.line}>· {x.line}번째 줄: {x.msg}</div>)}
+                  {plan.errors.length > 5 && <div>· …외 {won(plan.errors.length - 5)}줄</div>}
+                </div>
+              )}
+            </div>
+            {plan.dups.size > 0 && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+                <input type="checkbox" checked={skipDup} onChange={(e) => setSkipDup(e.target.checked)} />
+                이미 있는 내역과 같은 {won(plan.dups.size)}건은 건너뛰기
+              </label>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => setPlan(null)} disabled={busy}>취소</button>
+              <button type="button" className="ghost green" style={{ flex: 2 }} onClick={runImport} disabled={busy || count === 0}>
+                {busy ? '등록 중…' : `${won(count)}건 가져오기`}
+              </button>
+            </div>
+          </>
+        )}
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--fg-3)' }}>
+          첫 줄에 날짜 · 구분 · 금액 칸이 있어야 하고, 카테고리 · 자산 · 받는 자산 · 메모 · 태그 · 고정은 있으면 함께 등록해요. 없는 카테고리와 자산은 새로 만들어요 (자산 종류는 입출금, 설정에서 바꿀 수 있어요).
         </p>
       </div>
     </section>
