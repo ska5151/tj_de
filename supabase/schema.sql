@@ -133,13 +133,48 @@ begin
   raise exception 'invalid field';
 end $$;
 
--- ---------- RPC: 아이디 → 이메일 (아이디 로그인용) ----------
-create or replace function public.email_for_username(uname text)
+-- ---------- RPC: 아이디 로그인 ----------
+-- 아이디 + 비밀번호가 맞을 때만 이메일을 돌려줌 (아이디만으로 이메일을 알아낼 수 없게)
+-- 같은 아이디로 15분 안에 10번 틀리면 잠시 막음 (비밀번호 무차별 대입 방지)
+create table if not exists public.login_attempts (
+  username text not null,
+  attempted_at timestamptz not null default now()
+);
+create index if not exists login_attempts_user_time on public.login_attempts(username, attempted_at desc);
+alter table public.login_attempts enable row level security; -- 정책 없음 → 아래 함수로만 접근
+revoke all on public.login_attempts from anon, authenticated;
+
+create or replace function public.login_email(uname text, pw text)
 returns text
-language sql security definer set search_path = public
+language plpgsql security definer set search_path = public, extensions
 as $$
-  select email from profiles where lower(username) = lower(uname) limit 1;
-$$;
+declare
+  u text := lower(trim(uname));
+  em text;
+  hash text;
+begin
+  if (select count(*) from login_attempts
+      where username = u and attempted_at > now() - interval '15 minutes') >= 10 then
+    raise exception 'too_many_attempts';
+  end if;
+
+  select au.email, au.encrypted_password into em, hash
+  from profiles p join auth.users au on au.id = p.id
+  where lower(p.username) = u
+  limit 1;
+
+  if hash is not null and hash <> '' and crypt(pw, hash) = hash then
+    delete from login_attempts where username = u;
+    return em;
+  end if;
+
+  insert into login_attempts (username) values (u);
+  delete from login_attempts where attempted_at < now() - interval '1 day';
+  return null;
+end $$;
+
+-- 예전 함수: 아이디만으로 이메일 전체를 돌려줘서 삭제 (새 프론트 배포 후 실행)
+drop function if exists public.email_for_username(text);
 
 -- ---------- RPC: 아이디 찾기 (이메일 일부 마스킹) ----------
 create or replace function public.find_username(p_name text, p_phone text)
@@ -153,7 +188,7 @@ as $$
 $$;
 
 grant execute on function public.check_unique(text, text) to anon, authenticated;
-grant execute on function public.email_for_username(text) to anon, authenticated;
+grant execute on function public.login_email(text, text) to anon, authenticated;
 grant execute on function public.find_username(text, text) to anon, authenticated;
 
 -- ---------- 회원가입 시 프로필 생성 ----------

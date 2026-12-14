@@ -34,7 +34,7 @@ npm install
 2. **SQL Editor** 에서 [`supabase/schema.sql`](supabase/schema.sql) 전체를 붙여넣고 실행
    - 테이블: `profiles` · `categories` · `assets` · `transactions` · `fixed_expenses` · `fixed_payments`
    - 모든 테이블에 RLS 적용 (본인 `user_id` 행만 조회·수정)
-   - RPC: 중복확인, 아이디 → 이메일(아이디 로그인), 아이디 찾기
+   - RPC: 중복확인, 아이디 로그인(비밀번호가 맞을 때만 이메일 반환 · 15분 10회 제한), 아이디 찾기
    - 가입 트리거: 프로필만 생성 — **카테고리·자산은 빈 상태로 시작** (설정에서 직접 추가)
    - 뷰: `asset_balances` (자산별 현재 잔액)
    - 여러 번 실행해도 안전하도록 작성되어 있어, 스키마가 바뀌면 다시 전체 실행하면 됩니다
@@ -91,6 +91,15 @@ alter table public.fixed_expenses add column if not exists series_id uuid;
 alter table public.fixed_payments add column if not exists transaction_id uuid
   references public.transactions(id) on delete cascade;
 ```
+
+### 아이디 로그인 보안 업데이트
+
+예전 `email_for_username` 은 로그인하지 않아도 아이디만으로 이메일 전체를 돌려줬습니다.
+이제 `login_email(아이디, 비밀번호)` 가 비밀번호가 맞을 때만 이메일을 돌려줍니다. 운영 DB에는 순서대로 적용하세요.
+
+1. `schema.sql` 의 `login_attempts` 테이블 · `login_email` 함수 · `grant` 부분 실행 (기존 로그인은 그대로 동작)
+2. 새 프론트 배포
+3. `drop function if exists public.email_for_username(text);` 실행
 
 가입 시 기본 카테고리·자산을 만들지 않도록 바꾸려면 `schema.sql` 의 `handle_new_user` 함수 부분만 실행하세요.
 
