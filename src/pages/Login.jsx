@@ -17,8 +17,15 @@ export default function Login() {
     setBusy(true); setErr('');
     let email = id.trim();
     if (!email.includes('@')) {
-      const { data, error } = await supabase.rpc('email_for_username', { uname: email });
-      if (error || !data) { setBusy(false); setErr('아이디 또는 비밀번호가 올바르지 않습니다'); return; }
+      // 비밀번호까지 맞아야 이메일을 돌려받음 (아이디만으로는 이메일을 알 수 없음)
+      const { data, error } = await supabase.rpc('login_email', { uname: email, pw });
+      if (error || !data) {
+        setBusy(false);
+        setErr(/too_many_attempts/.test(error?.message || '')
+          ? '로그인 시도가 너무 많아요. 15분 뒤에 다시 시도해 주세요'
+          : '아이디 또는 비밀번호가 올바르지 않습니다');
+        return;
+      }
       email = data;
     }
     const { error } = await supabase.auth.signInWithPassword({ email, password: pw });

@@ -11,7 +11,7 @@
 | `/` | 가계부 — 빠른 등록, 내역 수정·삭제, 고정지출 내역 `고정` 표시, 검색 (메모·카테고리·자산·#태그·금액, 이 달/전체 기간), 이체 출금·입금 자산 `없음` 지원 (1024px 이상: 등록 폼 + 내역 테이블/필터) |
 | `/fixed` | 고정관리 — 월별 결제 체크 시 가계부에 지출 등록 / 해제 시 삭제, 결제일(유동 포함)·메모, 한 달만 적용 |
 | `/dashboard` | 대시보드 — 하루 사용 가능 금액 · 무지출일, 전월(진행 중인 달은 지난달 같은 기간) 대비 증감 · 가장 늘어난/줄어든 카테고리, 카테고리별(예산 대비 · 전월 대비 ▲▼) / 자산 / 해시태그 / 구분별, 지출 달력, 최근 6개월 추이 (고정지출 제외 기본) |
-| `/settings` | 설정 — 카테고리·예산, 자산 (드래그로 순서 변경), 월 기준일 (특정 월만 시작일 변경 가능), 앱 설치 (PWA — 설치 가능할 때만 버튼, iOS는 홈 화면 추가 안내) |
+| `/settings` | 설정 — 카테고리·예산, 자산 (드래그로 순서 변경), 월 기준일 (특정 월만 시작일 변경 가능), 전체 백업·복원(JSON: 월 기준일·카테고리·자산·고정관리·내역, 없는 항목만 합치기), 앱 설치 (PWA — 설치 가능할 때만 버튼, iOS는 홈 화면 추가 안내) |
 
 ## 초기 프로젝트 세팅
 
@@ -34,7 +34,7 @@ npm install
 2. **SQL Editor** 에서 [`supabase/schema.sql`](supabase/schema.sql) 전체를 붙여넣고 실행
    - 테이블: `profiles` · `categories` · `assets` · `transactions` · `fixed_expenses` · `fixed_payments`
    - 모든 테이블에 RLS 적용 (본인 `user_id` 행만 조회·수정)
-   - RPC: 중복확인, 아이디 → 이메일(아이디 로그인), 아이디 찾기
+   - RPC: 중복확인, 아이디 로그인(비밀번호가 맞을 때만 이메일 반환 · 15분 10회 제한), 아이디 찾기
    - 가입 트리거: 프로필만 생성 — **카테고리·자산은 빈 상태로 시작** (설정에서 직접 추가)
    - 뷰: `asset_balances` (자산별 현재 잔액)
    - 여러 번 실행해도 안전하도록 작성되어 있어, 스키마가 바뀌면 다시 전체 실행하면 됩니다
@@ -92,6 +92,15 @@ alter table public.fixed_payments add column if not exists transaction_id uuid
   references public.transactions(id) on delete cascade;
 ```
 
+### 아이디 로그인 보안 업데이트
+
+예전 `email_for_username` 은 로그인하지 않아도 아이디만으로 이메일 전체를 돌려줬습니다.
+이제 `login_email(아이디, 비밀번호)` 가 비밀번호가 맞을 때만 이메일을 돌려줍니다. 운영 DB에는 순서대로 적용하세요.
+
+1. `schema.sql` 의 `login_attempts` 테이블 · `login_email` 함수 · `grant` 부분 실행 (기존 로그인은 그대로 동작)
+2. 새 프론트 배포
+3. `drop function if exists public.email_for_username(text);` 실행
+
 가입 시 기본 카테고리·자산을 만들지 않도록 바꾸려면 `schema.sql` 의 `handle_new_user` 함수 부분만 실행하세요.
 
 ## 동작 참고
@@ -114,6 +123,7 @@ src/
     supabase.js        Supabase 클라이언트 (.env)
     store.jsx          인증 · 계정별 데이터(프로필·카테고리·자산·잔액) 컨텍스트
     format.js          금액 · 날짜 · 월 기준일 기간 계산
+    backup.js          전체 백업(JSON) 만들기 · 복원 (합치기)
     useDragSort.js     드래그 순서 변경 훅
   components/          공용 UI (Layout, EntryForm, TxSheet, ui)
   pages/               화면 (Ledger, Fixed, Dashboard, Settings, Login, Signup, Reset)
